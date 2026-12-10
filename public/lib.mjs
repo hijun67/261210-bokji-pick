@@ -24,7 +24,9 @@ export const STATUS_LABEL = { always: '상시', open: '신청 가능', closing: 
 export const AGE_RANGE = { teen: [0, 18], youth: [19, 34], mid: [35, 49], senior50: [50, 64], senior: [65, 120] };
 
 export const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const NORM = (s = '') => String(s).toLowerCase().replace(/\s+/g, '');
+export const NORM = (s = '') => String(s).normalize('NFKC').toLowerCase()
+  .replace(/[·･ㆍ・]/g, '·')
+  .replace(/\s+/g, '');
 
 /** 내 조건(profile)과 항목(item)을 대조해 참고 점수를 낸다. */
 export function matchInfo(profile = {}, it) {
@@ -95,6 +97,13 @@ export function itemMatches(it, filters = {}, matchOnly = false, profile = {}) {
 
 export function sortItems(list, filters = {}, profile = {}) {
   const arr = [...list];
+  const q = NORM(filters.q || '');
+  const titleHit = (it) => {
+    if (!q) return 0;
+    const t = NORM(it.t);
+    if (t.includes(q)) return 2;
+    return q.split(/\s+/).filter(Boolean).every((w) => t.includes(w)) ? 1 : 0;
+  };
   if (filters.sort === 'closing') {
     arr.sort((a, b) => {
       const da = a.d == null ? 9999 : a.d;
@@ -112,6 +121,9 @@ export function sortItems(list, filters = {}, profile = {}) {
     const SOURCE_WEIGHT = { guide: 3, youth: 2, bizinfo: 1 };
     const rank = (x) => (x.s === 'closing' ? 3 : x.s === 'open' ? 2 : x.s === 'always' ? 1 : 0);
     arr.sort((a, b) => {
+      // 검색어가 있으면 제목에 들어 있는 항목을 먼저 보여 준다(본문만 언급한 항목보다 앞).
+      const th = titleHit(b) - titleHit(a);
+      if (th) return th;
       const ms = matchInfo(profile, b).score - matchInfo(profile, a).score;
       if (ms) return ms;
       const pop = (b.pop || 0) - (a.pop || 0);

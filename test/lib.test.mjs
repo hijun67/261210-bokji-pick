@@ -161,6 +161,21 @@ test('buildDocs 는 주거 제도에 임대차계약서를 보강한다', () => 
   assert.ok(d.items.some((x) => x.includes('임대차계약서')));
 });
 
+test('검색은 가운데점 표기 차이를 넘어 찾는다', () => {
+  const a = item({ id: 'a', t: '6･25자녀수당' });
+  const b = item({ id: 'b', t: '6·25자녀수당' });
+  const filters = { q: '6·25자녀수당' };
+  assert.ok(itemMatches(a, filters));
+  assert.ok(itemMatches(b, filters));
+});
+
+test('검색 결과는 제목에 들어 있는 항목을 앞에 놓는다', () => {
+  const byBody = item({ id: 'body', t: '국민내일배움카드제', pop: 90, x: '소상공인도 신청 가능' });
+  const byTitle = item({ id: 'title', t: '소상공인 정책자금', pop: 10, x: '소상공인 정책자금' });
+  const out = sortItems([byBody, byTitle], { q: '소상공인' }, {});
+  assert.deepEqual(out.map((x) => x.id), ['title', 'body']);
+});
+
 test('태그 이름표가 25개다', () => {
   assert.equal(Object.keys(TAGS).length, 25);
   assert.equal(Object.keys(MAJORS).length, 4);
