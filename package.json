@@ -1,6 +1,6 @@
 {
   "name": "bokji-pick",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "복지픽(BokjiPick) — 정부지원금·복지혜택 공식 데이터 수집·필터 사이트",
