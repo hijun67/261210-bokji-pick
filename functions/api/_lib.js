@@ -40,7 +40,10 @@ export function randomBytes(n = 16) {
 }
 
 /** PBKDF2-SHA256. salt 는 base64url 문자열. */
-export async function hashPassword(password, saltB64, iterations = 120000) {
+/** Workers Free 플랜의 CPU 한도(10ms) 안에서 동작하도록 반복 횟수를 낮춰 잡았다. */
+export const PBKDF2_ITERATIONS = 12000;
+
+export async function hashPassword(password, saltB64, iterations = PBKDF2_ITERATIONS) {
   const salt = b64u.dec(saltB64);
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, key, 256);

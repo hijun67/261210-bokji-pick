@@ -1,6 +1,7 @@
-import { json, bodyJson, validEmail, userKey, hashPassword, randomBytes, b64u, makeSession, cookie, rateLimit, ensureKV, publicUser } from '../_lib.js';
+import { json, bodyJson, validEmail, userKey, hashPassword, randomBytes, b64u, makeSession, cookie, rateLimit, ensureKV, publicUser, PBKDF2_ITERATIONS } from '../_lib.js';
 
 export async function onRequestPost({ request, env }) {
+  try {
   const kvErr = ensureKV(env); if (kvErr) return kvErr;
   if (!(await rateLimit(env, request, 'signup', 8))) return json({ ok: false, message: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' }, 429);
   const body = await bodyJson(request);
@@ -18,11 +19,15 @@ export async function onRequestPost({ request, env }) {
   const hash = await hashPassword(password, salt);
   const rec = {
     id: `u-${b64u.enc(randomBytes(9))}`,
-    email, name, salt, hash, iterations: 120000,
+    email, name, salt, hash, iterations: PBKDF2_ITERATIONS,
     createdAt: new Date().toISOString(),
   };
   await env.BOKJI_KV.put(key, JSON.stringify(rec));
   await env.BOKJI_KV.put(`uid:${rec.id}`, email);
   const { token } = await makeSession(rec.id, env);
   return json({ ok: true, user: publicUser(rec) }, 200, { 'Set-Cookie': cookie('bp_session', token) });
+  } catch (e) {
+    console.error('signup failed', e && e.message);
+    return json({ ok: false, message: '가입 처리 중 오류가 발생했습니다.' }, 500);
+  }
 }
