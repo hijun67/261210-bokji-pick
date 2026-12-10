@@ -82,6 +82,8 @@ test('ageFromTarget 은 연령 표기를 읽는다', () => {
   assert.deepEqual(ageFromTarget('만 65세 이상'), [65, 120]);
   assert.deepEqual(ageFromTarget('만 6세 이하'), [0, 6]);
   assert.equal(ageFromTarget('연령 제한 없음'), null);
+  assert.deepEqual(ageFromTarget('65세 이상 어르신'), [65, 120]);
+  assert.deepEqual(ageFromTarget('19~34세 청년'), [19, 34]);
 });
 
 test('buildChecks 는 연령·지역을 내 조건과 대조한다', () => {

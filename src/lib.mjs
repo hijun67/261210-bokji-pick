@@ -120,11 +120,11 @@ export function splitLines(text) {
 }
 
 export function ageFromTarget(t) {
-  const range = String(t).match(/만\s*(\d{1,2})\s*세?\s*[~～-]\s*만?\s*(\d{1,2})\s*세/);
+  const range = String(t).match(/(?:만\s*)?(\d{1,2})\s*세?\s*[~～-]\s*(?:만\s*)?(\d{1,2})\s*세/);
   if (range) return [Number(range[1]), Number(range[2])];
-  const under = String(t).match(/만\s*(\d{1,2})\s*세\s*이하/);
+  const under = String(t).match(/(?:만\s*)?(\d{1,2})\s*세\s*이하/);
   if (under) return [0, Number(under[1])];
-  const over = String(t).match(/만\s*(\d{1,2})\s*세\s*이상/);
+  const over = String(t).match(/(?:만\s*)?(\d{1,2})\s*세\s*이상/);
   if (over) return [Number(over[1]), 120];
   return null;
 }
