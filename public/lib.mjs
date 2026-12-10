@@ -102,9 +102,13 @@ export function sortItems(list, filters = {}, profile = {}) {
   } else if (filters.sort === 'name') {
     arr.sort((a, b) => String(a.t).localeCompare(String(b.t), 'ko'));
   } else {
+    // 추천순: 내 조건 점수 → 자료 성격(복지 안내책자·청년정책 우선) → 신청 상태 → 조회수
+    const SOURCE_WEIGHT = { guide: 3, youth: 2, bizinfo: 1 };
     arr.sort((a, b) => {
       const ms = matchInfo(profile, b).score - matchInfo(profile, a).score;
       if (ms) return ms;
+      const sw = (SOURCE_WEIGHT[b.src] || 0) - (SOURCE_WEIGHT[a.src] || 0);
+      if (sw) return sw;
       const rank = (x) => (x.s === 'closing' ? 3 : x.s === 'open' ? 2 : x.s === 'always' ? 1 : 0);
       return rank(b) - rank(a) || (b.v || 0) - (a.v || 0);
     });
