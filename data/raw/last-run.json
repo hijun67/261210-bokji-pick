@@ -1,17 +1,17 @@
 {
- "at": "2026-12-10T14:44:27.434Z",
+ "at": "2026-12-10T15:02:20.789Z",
  "stats": {
-  "total": 585,
+  "total": 586,
   "bySource": {
    "youth": 169,
-   "bizinfo": 39,
+   "bizinfo": 40,
    "guide": 377
   },
   "byMajor": {
    "life": 325,
    "housing": 80,
-   "subsidy": 91,
-   "bokji": 310
+   "subsidy": 92,
+   "bokji": 311
   },
   "byTag": {
    "job": 95,
@@ -22,8 +22,8 @@
    "youthsaving": 12,
    "utility": 41,
    "medical": 41,
-   "farm": 24,
-   "youth": 100,
+   "farm": 25,
+   "youth": 101,
    "smallbiz": 30,
    "sme": 11,
    "newlywedhousing": 24,
@@ -40,7 +40,7 @@
    "workincentive": 1,
    "childincentive": 1
   },
-  "urlOk": 585,
+  "urlOk": 586,
   "urlFail": 0
  }
 }
