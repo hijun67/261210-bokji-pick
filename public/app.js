@@ -527,7 +527,9 @@ function setAuthTab(tab) {
   $('#field-name').hidden = !isSignup;
   $('#field-pw2').hidden = !isSignup;
   $('#pw-hint').hidden = !isSignup;
-  $('#auth-submit').textContent = isSignup ? '회원가입' : '로그인';
+  const submitBtn = $('#auth-submit');
+  submitBtn.textContent = isSignup ? '회원가입' : '로그인';
+  submitBtn.disabled = false;
   $('#auth-password').setAttribute('autocomplete', isSignup ? 'new-password' : 'current-password');
   $('#auth-modal').dataset.tab = tab;
   $('#auth-error').hidden = true;
@@ -565,6 +567,8 @@ async function submitAuth(e) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(localPayload()),
     }).catch(() => {});
+    btn.disabled = false;
+    btn.textContent = tab === 'signup' ? '회원가입' : '로그인';
     $('#auth-modal').hidden = true;
     document.body.style.overflow = '';
     renderAuthSlot();
