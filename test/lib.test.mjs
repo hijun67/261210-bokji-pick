@@ -89,7 +89,7 @@ test('ageFromTarget 은 연령 표기를 읽는다', () => {
 test('buildChecks 는 연령·지역을 내 조건과 대조한다', () => {
   const it = item({ r: '서울' });
   const rows = buildChecks({ age: 'youth', region: '서울' }, it, { target: '만 19세 ~ 만 34세\n서울 거주 무주택자' });
-  const age = rows.find((r) => r.label.startsWith('연령'));
+  const age = rows.find((r) => r.label.includes('만 19세'));
   const region = rows.find((r) => r.label.startsWith('지역'));
   assert.equal(age.verdict, 'ok');
   assert.equal(region.verdict, 'ok');
@@ -101,8 +101,8 @@ test('buildChecks 는 나이가 다르면 미해당으로 표시한다', () => {
 });
 
 test('buildChecks 는 소득 기준 문장을 해석한다', () => {
-  const rows = buildChecks({ income: 'nearpoor' }, item(), { target: '기준 중위소득 50% 이하 가구' });
-  assert.equal(rows[0].verdict, 'ok');
+  const rows = buildChecks({ income: 'nearpoor' }, item(), { target: '기준 중위소득 50% 이하 가구\n주민등록상 거주지 확인' });
+  assert.equal(rows.find((r) => r.label.includes('중위소득')).verdict, 'ok');
 });
 
 test('buildDocs 는 원문 서류가 없으면 공통 서류로 안내한다', () => {
@@ -126,6 +126,39 @@ test('icsFor 는 마감일이 있을 때만 캘린더를 만든다', () => {
 
 test('splitLines 는 불릿을 정리한다', () => {
   assert.deepEqual(splitLines('• 하나\n- 둘\n\n· 셋'), ['하나', '둘', '셋']);
+});
+
+test('splitLines 는 표 블록을 체크 항목으로 만들지 않는다', () => {
+  const rows = splitLines('• 신분증\n[[표]]{"rows":[]}[[/표]]\n통장 사본');
+  assert.deepEqual(rows, ['신분증', '통장 사본']);
+});
+
+test('matchInfo 는 원문 연령 범위와 내 나이대를 직접 대조한다', () => {
+  const youthItem = item({ ag: [19, 34] });
+  assert.ok(matchInfo({ age: 'youth' }, youthItem).hits.includes('연령'));
+  assert.ok(!matchInfo({ age: 'senior' }, youthItem).hits.includes('연령'));
+  const seniorItem = item({ g: ['senior'], ag: [65, 120] });
+  assert.ok(matchInfo({ age: 'senior' }, seniorItem).ok);
+  assert.ok(!matchInfo({ age: 'youth' }, seniorItem).ok, '청년이 노인 제도에 부합하면 안 된다');
+});
+
+test('buildChecks 는 한 줄 자격 요건을 체크 항목으로 중복하지 않는다', () => {
+  const rows = buildChecks({ age: 'senior' }, item(), { target: '65세 이상이며 소득인정액이 선정기준액 이하인 어르신' });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, '연령 요건: 만 65세 이상');
+  assert.equal(rows[0].verdict, 'ok');
+});
+
+test('buildDocs 는 장려금에 복지급여 공통 서류를 붙이지 않는다', () => {
+  const d = buildDocs({ method: '홈택스에서 신청' }, { g: ['workincentive'] });
+  assert.equal(d.common, true);
+  assert.match(d.label, /장려금/);
+  assert.ok(!d.items.some((x) => x.includes('사회보장급여')));
+});
+
+test('buildDocs 는 주거 제도에 임대차계약서를 보강한다', () => {
+  const d = buildDocs({}, { g: ['youthrent'] });
+  assert.ok(d.items.some((x) => x.includes('임대차계약서')));
 });
 
 test('태그 이름표가 25개다', () => {

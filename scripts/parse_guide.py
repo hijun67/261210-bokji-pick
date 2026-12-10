@@ -9,8 +9,12 @@
 import json
 import re
 import sys
+from collections import Counter
 
 RAW = 'data/raw/guide_entries.json'
+TABLES = 'data/raw/tables.json'
+CHAPTERS = 'data/raw/chapters.json'
+PDF = 'data/raw/2026-bokji-service-guide.pdf'
 OUT = 'data/guide.json'
 
 HEADER_PAT = [
@@ -202,6 +206,250 @@ def tidy(s):
     return s.strip()
 
 
+# ------------------------------------------------- PDF 표 복원
+# 안내책자의 표는 PDF 텍스트 추출 시 칸 순서가 뒤섞여 '구분 / 선정기준액 / 단독가구 …'처럼
+# 한 단어씩 세로로 늘어선다. 표 영역의 칸 좌표를 읽어 실제 표 구조(행·열·병합)로 되돌리고,
+# 본문에는 [[표]]…[[/표]] 블록으로 넣는다. 화면(app.js)이 이 블록을 <table>로 그린다.
+SECTION_WORDS = {'Ⅰ', 'Ⅱ', 'Ⅰ대상', 'Ⅰ내용', 'Ⅰ방법', 'Ⅰ문의', '알려드립니다', '자주 하는 질문', '✔'}
+
+
+def norm_line(s):
+    s = str(s or '').replace('\uf077', '').replace('\xa0', ' ').replace('\u200b', '')
+    return re.sub(r'[ \t]+', ' ', s).strip()
+
+
+def cell_text(cell):
+    lines = [norm_line(x) for x in str(cell.get('text', '')).split('\n')]
+    lines = [x for x in lines if x]
+    return ' '.join(lines)
+
+
+def table_grid(table):
+    """칸 좌표로 행/열 경계를 만들어 병합(rowspan·colspan)을 계산한다."""
+    cells = [c for c in table['cells'] if c]
+    if not cells:
+        return None
+    xs = sorted({round(c['bbox'][0], 1) for c in cells} | {round(c['bbox'][2], 1) for c in cells})
+    ys = sorted({round(c['bbox'][1], 1) for c in cells} | {round(c['bbox'][3], 1) for c in cells})
+    if len(xs) < 2 or len(ys) < 2:
+        return None
+    col_of = {x: i for i, x in enumerate(xs)}
+    row_of = {y: i for i, y in enumerate(ys)}
+    rows = len(ys) - 1
+    cols = len(xs) - 1
+    if rows < 1 or cols < 1 or rows * cols > 80:
+        return None
+    grid = [[None] * cols for _ in range(rows)]
+    for c in cells:
+        text = cell_text(c)
+        if not text or text in SECTION_WORDS:
+            continue
+        x0, y0, x1, y1 = [round(v, 1) for v in c['bbox']]
+        r = row_of.get(y0)
+        col = col_of.get(x0)
+        if r is None or col is None:
+            continue
+        r2 = row_of.get(y1, r + 1)
+        c2 = col_of.get(x1, col + 1)
+        grid[r][col] = {'t': text, 'rs': max(1, r2 - r), 'cs': max(1, c2 - col)}
+    if not any(any(row) for row in grid):
+        return None
+    return grid
+
+
+def simplify_grid(grid):
+    """빈 열·빈 행을 덜어내고 병합 칸 수를 다시 계산한다."""
+    if not grid:
+        return grid
+    rows, cols = len(grid), len(grid[0])
+    keep = [c for c in range(cols) if any(grid[r][c] for r in range(rows))]
+    if not keep:
+        return grid
+    keep_index = {c: i for i, c in enumerate(keep)}
+    keep_set = set(keep)
+    out = [[None] * len(keep) for _ in range(rows)]
+    for r, row in enumerate(grid):
+        for c, cell in enumerate(row):
+            if not cell:
+                continue
+            spanned = [k for k in range(c, min(cols, c + cell['cs'])) if k in keep_set]
+            if not spanned:
+                continue
+            out[r][keep_index[c]] = {**cell, 'cs': len(spanned)}
+    # 아래쪽 빈 행 정리
+    while out and not any(out[-1]):
+        out.pop()
+    # 병합 칸이 겹쳐 같은 행이 두 번 나오는 경우를 정리
+    dedup = []
+    for row in out:
+        sig = tuple((c['t'] if c else '') for c in row)
+        if dedup and sig == tuple((c['t'] if c else '') for c in dedup[-1]):
+            continue
+        dedup.append(row)
+    return dedup
+
+
+def header_rows(grid):
+    """표 첫머리의 머리글 행 수를 센다(숫자·금액이 없는 짧은 칸으로만 이루어진 앞쪽 행)."""
+    n = 0
+    for row in grid:
+        vals = [c['t'] for c in row if c]
+        if not vals:
+            break
+        if all(len(v) <= 22 and not re.search(r'\d[\d,.]*\s*원', v) and not re.search(r'\d', v) for v in vals):
+            n += 1
+            if n >= 3:
+                break
+        else:
+            break
+    return n
+
+
+def fill_trailing_cell(grid, value):
+    """표 아래로 밀려 나온 마지막 칸 값을 마지막 행의 오른쪽 빈 칸에 넣는다."""
+    if not grid or not value:
+        return False
+    last = len(grid) - 1
+    row = grid[last]
+    empties = [i for i, c in enumerate(row) if c is None]
+    if not empties:
+        return False
+    col = empties[-1]
+    # 위 행의 병합(rowspan)에 이미 덮인 자리는 건드리지 않는다.
+    for r in range(last):
+        for c_idx, cell in enumerate(grid[r]):
+            if cell and c_idx <= col < c_idx + cell['cs'] and r + cell['rs'] > last:
+                return False
+    row[col] = {'t': value, 'rs': 1, 'cs': 1}
+    return True
+
+
+def serialize_table(table, tail=''):
+    grid = simplify_grid(table_grid(table))
+    if not grid:
+        return None
+    if tail:
+        fill_trailing_cell(grid, tail)
+    head = header_rows(grid)
+    payload = {'rows': grid, 'head': head}
+    return '[[표]]' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + '[[/표]]'
+
+
+def table_cell_lines(table):
+    out = []
+    for c in table['cells']:
+        if not c:
+            continue
+        text = cell_text(c)
+        if not text or text in SECTION_WORDS:
+            continue
+        out.append(text)
+    return out
+
+
+def find_table_region(lines, cells):
+    """본문 줄들 안에서 표 칸 문구가 모두 들어 있는 가장 짧은 구간을 찾는다.
+
+    PDF 표에서는 칸 안의 글자가 줄로 갈라져 추출되기도 하므로(‘소득하위’ + ‘70%’),
+    공백을 지운 문자열로 비교한다.
+    """
+    comp = [re.sub(r'\s+', '', c) for c in cells]
+    comp = [c for c in comp if len(c) >= 2]
+    if len(comp) < 2:
+        return None
+    need_total = sum(len(c) for c in comp)
+    need_count = len(comp)
+    comp_lines = [re.sub(r'\s+', '', line) for line in lines]
+    max_span = need_count * 4 + 10
+
+    def is_covered(c, acc):
+        """긴 칸 문장이 다른 열 글자에 끊겨도 8자 덩어리들이 대부분 들어 있으면 같은 칸으로 본다."""
+        if len(c) < 20:
+            return False
+        chunks = [c[k:k + 8] for k in range(0, len(c), 8)]
+        hit = sum(len(ch) for ch in chunks if ch in acc)
+        return hit >= len(c) * 0.75
+
+    def matched(c, acc):
+        return c in acc or is_covered(c, acc)
+
+    def scan(min_hits):
+        best = None
+        for i in range(len(lines)):
+            # 절 제목(Ⅰ대상·Ⅰ내용…)에서 시작하면 그 제목까지 표에 삼켜진다.
+            if re.match(r'^Ⅰ(대상|내용|방법|문의)', lines[i]):
+                continue
+            acc = ''
+            for j in range(i, min(len(lines), i + max_span)):
+                acc += comp_lines[j]
+                hits = sum(1 for c in comp if matched(c, acc))
+                if hits >= min_hits and matched(comp[0], acc) and matched(comp[-1], acc) and len(acc) >= need_total * 0.6:
+                    span = j - i + 1
+                    if best is None or span < best[1] - best[0]:
+                        best = (i, j + 1)
+                    break
+        return best
+
+    # 먼저 모든 칸이 들어 있는 구간을 찾고, 여러 단으로 섞여 나오는 표만 기준을 낮춘다.
+    for ratio in (1.0, 0.85, 0.7):
+        found = scan(max(1, int(need_count * ratio)))
+        if found:
+            return found
+    return None
+
+
+def restore_tables(body, page):
+    """본문에서 표 영역을 찾아 표 블록으로 바꾼다. 표를 못 찾으면 원문을 그대로 둔다."""
+    tables = TABLES_CACHE.get(str(page)) or []
+    if not tables:
+        return body, 0
+    restored = 0
+    for table in tables:
+        lines = body.split('\n')
+        region = find_table_region([norm_line(x) for x in lines], table_cell_lines(table))
+        if not region:
+            continue
+        start, end = region
+        if any(re.match(r'^Ⅰ(대상|내용|방법|문의)', lines[k]) for k in range(start, end)):
+            continue
+        tail = ''
+        if end < len(lines) and re.match(r'^\d[\d,.]*\s*(만\s*)?원|^\d[\d,.]*\s*(회|개월|일|%|시간)', norm_line(lines[end])):
+            tail = norm_line(lines[end])
+        block = serialize_table(table, tail)
+        if not block:
+            continue
+        if tail:
+            end += 1
+        # 표 바로 앞의 짧은 머리글(‘대상’, ‘구분’ 등)은 표 머리글과 겹치면 지운다.
+        if start > 0:
+            prev = norm_line(lines[start - 1])
+            cells = set(table_cell_lines(table))
+            if 0 < len(prev) <= 6 and prev in cells and not prev.startswith('Ⅰ'):
+                start -= 1
+        body = '\n'.join(lines[:start] + [block] + lines[end:])
+        restored += 1
+    return body, restored
+
+
+def load_json_cache(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+TABLES_CACHE = load_json_cache(TABLES, {})
+CHAPTERS_CACHE = load_json_cache(CHAPTERS, {})
+
+
+def chapter_for(page):
+    name = CHAPTERS_CACHE.get(str(page), '')
+    if name == '2026년 신규 복지서비스':
+        return ''
+    return name
+
+
 def pick_org(title, text, chapter):
     if title in ORG_OVERRIDE:
         return ORG_OVERRIDE[title]
@@ -257,18 +505,15 @@ def lifecycle(title, text):
 def main():
     raw = json.load(open(RAW, encoding='utf-8'))
     by_title = {}
+    table_total = 0
     for e in raw:
         title = re.sub(r'\s+', ' ', e['title']).strip()
         lines = clean_lines(e['body'])
         body = tidy('\n'.join(lines))
-        title_i = body.find(title.split(':')[0])
-        chapter = ''
-        # 장 이름: 본문 머리말에서 '02 생계 지원' 형태를 찾아 사용
-        m = re.search(r'\n(\d{2})\s+([가-힣ㆍ·\s]{2,12})\n', '\n' + body + '\n')
-        if m:
-            chapter = m.group(2).strip()
-        if not chapter:
-            chapter = by_title.get('_last_chapter', '')
+        body, n_tables = restore_tables(body, e['page'])
+        table_total += n_tables
+        # 장 이름: 페이지별 장 표기(chapters.json)를 쓴다.
+        chapter = chapter_for(e['page']) or by_title.get('_last_chapter', '')
         by_title['_last_chapter'] = chapter
         target, content, method, contact, notice, faq = split_sections(body)
         if not content and not target:
@@ -324,7 +569,7 @@ def main():
     json.dump({'count': len(items), 'items': items}, open(OUT, 'w', encoding='utf-8'),
               ensure_ascii=False, indent=1)
     print('guide items:', len(items))
-    from collections import Counter
+    print('restored tables:', table_total)
     print('chapters:', Counter(i['chapter'] for i in items).most_common())
     print('tags:', Counter(t for i in items for t in i['tags']).most_common())
 

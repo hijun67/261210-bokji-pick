@@ -36,18 +36,22 @@ export function matchInfo(profile = {}, it) {
 
   const g = it.g || [];
   if (p.age) {
-    const [lo] = AGE_RANGE[p.age] || [0, 120];
+    const [plo, phi] = AGE_RANGE[p.age] || [0, 120];
+    const ag = Array.isArray(it.ag) ? it.ag : null;
     const tagHit =
       (p.age === 'senior' && (g.includes('senior') || g.includes('basic') || g.includes('medical'))) ||
       (p.age === 'youth' && (g.includes('youth') || g.includes('youthhousing') || g.includes('youthrent') || g.includes('youthsaving'))) ||
       (p.age === 'mid' && (g.includes('job') || g.includes('livingfund'))) ||
       (p.age === 'teen' && g.includes('edu'));
-    if (tagHit) {
-      const strong = p.age === 'senior' || p.age === 'youth';
-      score += strong ? 2 : 1;
+    if (ag) {
+      // 원문 자격의 연령 범위와 내 나이대가 겹치는지 직접 본다.
+      const overlap = !(phi < ag[0] || plo > ag[1]);
+      if (overlap) { score += 2; hits.push('연령'); }
+    } else if (tagHit) {
+      score += p.age === 'senior' || p.age === 'youth' ? 2 : 1;
       hits.push(p.age === 'senior' ? '연령(노인)' : '연령');
     }
-    if (lo <= 34 && g.includes('newlywed')) { score += 1; hits.push('신혼부부'); }
+    if (plo <= 34 && phi >= 19 && g.includes('newlywed')) { score += 1; hits.push('신혼부부'); }
   }
   if (p.region && (it.r === '전국' || String(it.r || '').includes(p.region))) { score += 1; hits.push('지역'); }
   if (p.income === 'basic' && g.includes('basic')) { score += 2; hits.push('기초생활'); }
@@ -81,7 +85,7 @@ export function itemMatches(it, filters = {}, matchOnly = false, profile = {}) {
     if (f.status !== 'open' && it.s !== f.status) return false;
   }
   if (f.q) {
-    const hay = NORM(`${it.t} ${it.o} ${it.y} ${(it.g || []).map((g) => TAGS[g] || '').join(' ')}`);
+    const hay = NORM(it.x || `${it.t} ${it.o} ${it.y} ${(it.g || []).map((g) => TAGS[g] || '').join(' ')}`);
     const words = NORM(f.q).split(/\s+/).filter(Boolean);
     if (!words.every((w) => hay.includes(w))) return false;
   }
@@ -102,15 +106,23 @@ export function sortItems(list, filters = {}, profile = {}) {
   } else if (filters.sort === 'name') {
     arr.sort((a, b) => String(a.t).localeCompare(String(b.t), 'ko'));
   } else {
-    // 추천순: 내 조건 점수 → 자료 성격(복지 안내책자·청년정책 우선) → 신청 상태 → 조회수
+    // 추천순: 내 조건 점수 → 대표 제도 가중치 → 자료 성격(복지 안내책자·청년정책 우선)
+    // → 신청 상태 → 조회수(로그) → 이름. 예전에는 가나다순으로 떨어져 첫 화면이
+    // '3~5세 누리과정'처럼 낯선 제도로 시작했다.
     const SOURCE_WEIGHT = { guide: 3, youth: 2, bizinfo: 1 };
+    const rank = (x) => (x.s === 'closing' ? 3 : x.s === 'open' ? 2 : x.s === 'always' ? 1 : 0);
     arr.sort((a, b) => {
       const ms = matchInfo(profile, b).score - matchInfo(profile, a).score;
       if (ms) return ms;
+      const pop = (b.pop || 0) - (a.pop || 0);
+      if (pop) return pop;
       const sw = (SOURCE_WEIGHT[b.src] || 0) - (SOURCE_WEIGHT[a.src] || 0);
       if (sw) return sw;
-      const rank = (x) => (x.s === 'closing' ? 3 : x.s === 'open' ? 2 : x.s === 'always' ? 1 : 0);
-      return rank(b) - rank(a) || (b.v || 0) - (a.v || 0);
+      const st = rank(b) - rank(a);
+      if (st) return st;
+      const v = Math.log1p(b.v || 0) - Math.log1p(a.v || 0);
+      if (v) return v;
+      return String(a.t).localeCompare(String(b.t), 'ko');
     });
   }
   return arr;
@@ -119,6 +131,7 @@ export function sortItems(list, filters = {}, profile = {}) {
 export function splitLines(text) {
   return String(text || '')
     .split(/\n+/)
+    .filter((s) => !s.includes('[[표]]'))
     .map((s) => s.replace(/^[•·\-–\s]+/, '').trim())
     .filter((s) => s.length > 0 && !/^[-–—·•]$/.test(s));
 }
@@ -138,23 +151,28 @@ export function buildChecks(profile = {}, it, d = {}) {
   const p = profile || {};
   const rows = [];
   const age = ageFromTarget(d.target);
+  const targetLines = splitLines(d.target).slice(0, 7);
+  const targetWhole = String(d.target || '').replace(/\s+/g, '').trim();
   const ageLabel = age
     ? (age[1] >= 120 ? `만 ${age[0]}세 이상` : age[0] <= 0 ? `만 ${age[1]}세 이하` : `만 ${age[0]}세 ~ 만 ${age[1]}세`)
     : '';
-  if (age) {
+  const ageInText = !!(age && targetLines.length > 1 && targetLines.some((l) => l.includes(`${age[0]}세`) && (age[1] >= 120 || l.includes(`${age[1]}세`))));
+  if (age && !ageInText) {
+    let verdict = 'unknown';
     if (p.age) {
       const [lo, hi] = AGE_RANGE[p.age] || [0, 120];
-      rows.push({ label: `연령 요건: ${ageLabel}`, verdict: !(hi < age[0] || lo > age[1]) ? 'ok' : 'no' });
-    } else {
-      rows.push({ label: `연령 요건: ${ageLabel}`, verdict: 'unknown' });
+      verdict = !(hi < age[0] || lo > age[1]) ? 'ok' : 'no';
     }
+    rows.push({ label: `연령 요건: ${ageLabel}`, verdict });
   }
   if (it.r && it.r !== '전국') {
     const ok = p.region ? String(it.r).includes(p.region) : false;
     rows.push({ label: `지역 요건: ${it.r}`, verdict: p.region ? (ok ? 'ok' : 'no') : 'unknown' });
   }
-  for (const line of splitLines(d.target).slice(0, 7)) {
+  for (const line of targetLines) {
     if (/^연령|^지역/.test(line)) continue;
+    // 자격 요건 전문이 한 줄뿐이면 위에 이미 보여 줬으므로 체크 항목으로 또 넣지 않는다.
+    if (targetWhole && line.replace(/\s+/g, '') === targetWhole) continue;
     let verdict = 'unknown';
     if (/기초생활|수급/.test(line) && p.income) verdict = p.income === 'basic' ? 'ok' : 'no';
     if (/차상위/.test(line) && p.income) verdict = (p.income === 'nearpoor' || p.income === 'basic') ? 'ok' : 'no';
@@ -163,24 +181,51 @@ export function buildChecks(profile = {}, it, d = {}) {
       const n = Number(pct[1]);
       verdict = p.income === 'basic' && n >= 32 ? 'ok' : p.income === 'nearpoor' && n >= 50 ? 'ok' : 'unknown';
     }
+    if (ageInText && age && p.age) {
+      const [lo, hi] = AGE_RANGE[p.age] || [0, 120];
+      if (new RegExp(`만\\s*${age[0]}\\s*세`).test(line) && !(hi < age[0] || lo > age[1])) verdict = 'ok';
+    }
     rows.push({ label: line, verdict });
   }
-  return rows;
+  // 같은 문장이 두 번 들어가지 않게 한다.
+  const seen = new Set();
+  return rows.filter((r) => {
+    const key = r.label.replace(/\s+/g, ' ').trim();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
-export function buildDocs(d = {}) {
+export function buildDocs(d = {}, it = {}) {
   const own = splitLines(d.documents);
-  if (own.length) return { items: own.slice(0, 10), common: false };
+  if (own.length) return { items: own.slice(0, 10), common: false, label: '원문 제출서류' };
   const fromMethod = splitLines(d.method).filter((l) => /서류|신청서|동의서|증명|등본/.test(l));
-  if (fromMethod.length) return { items: fromMethod.slice(0, 8), common: false };
+  if (fromMethod.length) return { items: fromMethod.slice(0, 8), common: false, label: '신청 시 서류' };
+  const tags = it.g || [];
+  // 장려금은 국세청 신청이라 사회보장급여 공통 서류가 맞지 않는다.
+  if (tags.includes('workincentive') || tags.includes('childincentive')) {
+    return {
+      common: true,
+      label: '장려금 신청 기본 서류',
+      items: ['신분증', '신청인 명의 예금통장 사본', '소득·재산 확인서류(국세청 안내에 따라)'],
+    };
+  }
+  const extra = [];
+  if (tags.some((t) => ['lowincomehousing', 'youthrent', 'youthhousing', 'newlywedhousing'].includes(t))) extra.push('임대차계약서 사본(주거 지원)');
+  if (tags.includes('edu')) extra.push('재학증명서·학자금 지원구간 통지서(교육·장학)');
+  if (tags.includes('medical')) extra.push('진단서·진료비 영수증(의료 지원)');
+  if (tags.some((t) => ['smallbiz', 'sme', 'farm'].includes(t))) extra.push('사업자등록증·매출 증빙(사업 지원)');
   return {
     common: true,
+    label: '복지급여 신청 공통 서류',
     items: [
       '신분증(주민등록증·운전면허증 등)',
       '사회보장급여 제공(변경) 신청서',
       '소득·재산 신고서',
       '금융정보 등 제공 동의서',
       '지급받을 계좌 통장 사본',
+      ...extra,
     ],
   };
 }

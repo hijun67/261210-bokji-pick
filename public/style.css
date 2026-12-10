@@ -213,6 +213,17 @@ button { font: inherit; color: inherit; }
 }
 .tag-list button:hover { border-color: #b9cdf0; color: var(--blue); }
 .tag-list button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.tag-toggle {
+  display: none; width: 100%; margin-top: 8px; padding: 8px; border: 1px dashed var(--line);
+  border-radius: 10px; background: #fff; color: #4a5b77; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.tag-panel.is-collapsed .tag-groups {
+  max-height: 122px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent);
+}
+.tag-panel.is-collapsed .tag-toggle { display: block; }
+.tag-panel.is-collapsed .tag-toggle::after { content: " ▾"; }
+.tag-panel:not(.is-collapsed) .tag-toggle::after { content: " ▴"; }
 
 .filterbar {
   display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
@@ -368,6 +379,14 @@ button { font: inherit; color: inherit; }
 .d-text { font-size: 14.5px; color: #33415c; white-space: pre-line; }
 .d-text ul, .d-text ol { margin: 6px 0; padding-left: 18px; }
 .d-text li { margin-bottom: 4px; }
+/* PDF 안내책자 표 복원본 */
+.d-table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; }
+.d-table { border-collapse: collapse; width: 100%; font-size: 13.5px; background: #fff; }
+.d-table th, .d-table td { border: 1px solid #e6ebf4; padding: 8px 10px; text-align: left; vertical-align: top; line-height: 1.45; }
+.d-table th { background: #f4f7fc; color: var(--navy); font-weight: 800; white-space: pre-line; }
+.d-table tbody tr:first-child td, .d-table tr:first-child td { background: #f4f7fc; font-weight: 700; color: #2c3b55; }
+.d-table tr:nth-child(even) td { background: #fbfcfe; }
+.d-text .d-table-wrap + .d-table-wrap { margin-top: 6px; }
 .d-summary-box { background: #f7f9fe; border: 1px solid #e4ebf9; border-radius: 12px; padding: 14px 16px; }
 .d-chk { display: flex; flex-direction: column; gap: 7px; }
 .d-chk label {
@@ -503,6 +522,10 @@ button { font: inherit; color: inherit; }
   .filterbar-left select, .filterbar-right select { flex: 1 1 45%; }
   .major-tabs button { padding: 9px 15px; font-size: 14px; }
   .tag-group-name { min-width: 100%; padding-top: 0; }
+  .tag-toggle { display: block; }
+  .tag-panel.is-collapsed .tag-groups { max-height: 112px; }
+  .d-table { font-size: 12.8px; }
+  .d-table th, .d-table td { padding: 7px 8px; }
   .mybox-cta-in { padding: 24px 20px; }
   .modal { padding: 0; align-items: flex-end; }
   .modal-panel { max-height: 94vh; border-radius: 18px 18px 0 0; padding: 22px 18px; }

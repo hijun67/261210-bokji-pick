@@ -143,11 +143,10 @@ function cardHTML(it) {
   const saved = store.saved.has(it.id);
   return `
   <article class="card" data-id="${esc(it.id)}" tabindex="0" role="button" aria-label="${esc(it.t)} 상세 보기">
-    ${mi.ok ? '<span class="match-flag">내 조건 부합 가능</span>' : ''}
+    ${mi.ok ? `<span class="match-flag" title="${esc((mi.hits || []).join(' · '))}">내 조건 부합 가능</span>` : ''}
     <div class="card-top">
       <div class="card-badges">
         <span class="badge-major ${major}">${esc(MAJORS[major] || '')}</span>
-        ${it.g.slice(0, 2).map((g) => `<span class="card-tags-tag" style="font-size:11.5px;color:#5a6b88">#${esc(TAGS[g] || g)}</span>`).join('')}
       </div>
       ${statusChip(it)}
     </div>
@@ -197,7 +196,37 @@ function renderActiveFilters() {
 const CHECK_VERDICT = { ok: '해당', no: '미해당', unknown: '확인 필요' };
 
 function buildChecks(it, d) { return buildChecksCore(store.profile || {}, it, d); }
-function buildDocs(it, d) { return buildDocsCore(d); }
+function buildDocs(it, d) { return buildDocsCore(d, it); }
+
+/* PDF 표는 [[표]]{…}[[/표]] 블록으로 들어 있다. 실제 <table>로 그려 읽기 좋게 만든다. */
+function tableHTML(data) {
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  const head = Number(data.head) || 0;
+  const body = rows.map((row, ri) => {
+    const cells = (row || []).map((c) => {
+      if (!c || !c.t) return '';
+      const tag = ri < head ? 'th' : 'td';
+      const span = `${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}`;
+      return `<${tag}${span}>${esc(c.t)}</${tag}>`;
+    }).join('');
+    return cells ? `<tr>${cells}</tr>` : '';
+  }).join('');
+  return `<div class="d-table-wrap"><table class="d-table">${body}</table></div>`;
+}
+
+function renderRich(text = '') {
+  const parts = String(text || '').split(/(\[\[표\]\][\s\S]*?\[\[\/표\]\])/);
+  return parts.map((part) => {
+    if (part.startsWith('[[표]]')) {
+      try {
+        return tableHTML(JSON.parse(part.slice(5, -6)));
+      } catch {
+        return '';
+      }
+    }
+    return esc(part);
+  }).join('');
+}
 
 function buildSteps(d) {
   const lines = splitLines(d.method);
@@ -255,12 +284,12 @@ async function openDetail(id) {
 
       <div class="d-sec" id="sec-benefit">
         <h3><span class="ico">💰</span>지원 내용</h3>
-        <div class="d-text">${esc(d.benefit || '지원 내용은 원문 안내를 확인하세요.')}</div>
+        <div class="d-text">${d.benefit ? renderRich(d.benefit) : '지원 내용은 원문 안내를 확인하세요.'}</div>
       </div>
 
       <div class="d-sec" id="sec-target">
         <h3><span class="ico">✓</span>자격 요건 <span class="muted small" style="font-weight:500">— 내 조건과 대조(참고용)</span></h3>
-        ${d.target ? `<div class="d-text" style="margin-bottom:10px">${esc(d.target)}</div>` : ''}
+        ${d.target ? `<div class="d-text" style="margin-bottom:10px">${renderRich(d.target)}</div>` : ''}
         <div class="d-chk">
           ${checks.map((c, i) => `
             <label>
@@ -271,18 +300,18 @@ async function openDetail(id) {
         </div>
       </div>
 
-      ${d.exclude ? `<div class="d-sec"><h3><span class="ico">!</span>제외 대상·주의사항</h3><div class="d-callout">${esc(d.exclude)}</div></div>` : ''}
+      ${d.exclude ? `<div class="d-sec"><h3><span class="ico">!</span>제외 대상·주의사항</h3><div class="d-callout">${renderRich(d.exclude)}</div></div>` : ''}
 
       <div class="d-sec">
         <h3><span class="ico">📝</span>신청 기간·방법</h3>
         <div class="d-text" style="margin-bottom:8px"><strong>신청 기간</strong> · ${esc(periodText || '상시')}</div>
         ${steps.length
           ? `<ol class="d-steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`
-          : `<div class="d-text">${esc(d.method || '신청 방법은 원문 안내를 확인하세요.')}</div>`}
+          : `<div class="d-text">${renderRich(d.method || '신청 방법은 원문 안내를 확인하세요.')}</div>`}
       </div>
 
       <div class="d-sec">
-        <h3><span class="ico">📎</span>필요 서류 <span class="muted small" style="font-weight:500">${docs.common ? (isBiz ? '— 공고문 확인' : '— 복지급여 신청 공통 서류') : '— 체크하며 준비하세요'}</span></h3>
+        <h3><span class="ico">📎</span>필요 서류 <span class="muted small" style="font-weight:500">${docs.common ? (isBiz ? '— 공고문 확인' : `— ${esc(docs.label || '복지급여 신청 공통 서류')}`) : `— ${esc(docs.label || '체크하며 준비하세요')}`}</span></h3>
         ${docs.common && isBiz
           ? `<div class="d-note d-text">이 공고의 제출 서류·서식은 원문 공고문과 첨부파일(신청서식)에 있습니다. 아래 ‘공고 원문 바로가기’에서 확인하세요.</div>`
           : `<div class="d-chk">
@@ -297,11 +326,11 @@ async function openDetail(id) {
 
       <div class="d-sec">
         <h3><span class="ico">☎</span>문의처</h3>
-        <div class="d-text">${esc(d.contact || `${it.o} 대표 안내`)}</div>
+        <div class="d-text">${renderRich(d.contact || `${it.o} 대표 안내`)}</div>
       </div>
 
-      ${d.notice ? `<div class="d-sec"><h3><span class="ico">＋</span>알아두면 좋은 점</h3><div class="d-note d-text">${esc(d.notice)}</div></div>` : ''}
-      ${d.faq ? `<div class="d-sec"><h3><span class="ico">?</span>자주 묻는 질문</h3><div class="d-text">${esc(d.faq)}</div></div>` : ''}
+      ${d.notice ? `<div class="d-sec"><h3><span class="ico">＋</span>알아두면 좋은 점</h3><div class="d-note d-text">${renderRich(d.notice)}</div></div>` : ''}
+      ${d.faq ? `<div class="d-sec"><h3><span class="ico">?</span>자주 묻는 질문</h3><div class="d-text">${renderRich(d.faq)}</div></div>` : ''}
 
       <div class="d-sec">
         <h3><span class="ico">↗</span>출처·원문</h3>
@@ -637,6 +666,17 @@ function bindMatch() {
 }
 
 /* ───────────────────────────── 이벤트 */
+function setTagPanelCollapsed(collapsed) {
+  const panel = $('#tag-panel');
+  if (!panel) return;
+  panel.classList.toggle('is-collapsed', collapsed);
+  const btn = $('#tag-toggle');
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.textContent = collapsed ? '세부 태그 25개 전체 보기' : '세부 태그 접기';
+  }
+}
+
 function bindGlobal() {
   // 탭·태그
   $('#major-tabs').addEventListener('click', (e) => {
@@ -654,6 +694,9 @@ function bindGlobal() {
     state.shown = PAGE_SIZE;
     b.setAttribute('aria-pressed', String(state.filters.tags.has(t)));
     renderList();
+  });
+  $('#tag-toggle').addEventListener('click', () => {
+    setTagPanelCollapsed(!$('#tag-panel').classList.contains('is-collapsed'));
   });
   // 필터
   $('#f-life').addEventListener('change', (e) => { state.filters.life = e.target.value; state.shown = PAGE_SIZE; renderList(); });
@@ -791,6 +834,8 @@ async function boot() {
 
   renderTabs();
   renderList();
+  // 좁은 화면에서는 25개 태그를 접어 두고, 필요할 때 펼친다.
+  setTagPanelCollapsed(window.matchMedia('(max-width: 720px)').matches);
   reflectMatchUI();
   updateCounts();
   await checkAuth();

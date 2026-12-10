@@ -7,7 +7,7 @@
   "scripts": {
     "collect": "node scripts/collect.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "serve": "node scripts/serve.mjs",
     "deploy": "wrangler pages deploy public --project-name bokji-pick"
   }

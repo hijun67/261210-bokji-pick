@@ -9,6 +9,7 @@
 //       각 항목의 공식 링크는 실제 HTTP 응답으로 검증해 urlStatus 에 남긴다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { classify, popularity, searchBlob, TAGS as TAG_LABELS } from './classify.mjs';
 
 const OUT = 'data/bokji.json';
 const CACHE = 'data/raw';
@@ -25,6 +26,12 @@ export const clean = (h = '') =>
     .replace(/<\/(p|div|li|tr)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&middot;|&#183;/g, '·')
+    .replace(/&lsquo;|&rsquo;/g, "'")
+    .replace(/&ldquo;|&rdquo;/g, '"')
+    .replace(/&hellip;/g, '…')
+    .replace(/&rarr;/g, '→').replace(/&larr;/g, '←').replace(/&uarr;/g, '↑').replace(/&darr;/g, '↓')
+    .replace(/&times;/g, '×').replace(/&divide;/g, '÷').replace(/&deg;/g, '°').replace(/&bull;/g, '•')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -32,6 +39,7 @@ export const clean = (h = '') =>
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/\r/g, '')
     .replace(/[ \t\u00a0]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -41,6 +49,19 @@ const ymd = (v = '') => {
   const s = String(v).trim();
   const m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+};
+
+// 목록 카드에 보여 줄 첫 문장. 표 블록·짧은 머리글(‘구분’)은 건너뛴다.
+const readableFirst = (text = '') => {
+  const lines = String(text).split('\n').map((s) => s.trim()).filter(Boolean)
+    .map((l) => l.replace(/^[•·\-–\s]+/, ''))
+    .filter((l) => !l.startsWith('[[표]]') && !/^(구분|대상|지원내용|지원금액|금액|연령|유형|종류|내용)$/.test(l));
+  const sentence = lines.find((l) => l.length >= 24 && /(다|요|지원|가능|제공|지급|됨|함)[.)]?$/.test(l));
+  if (sentence) return sentence.slice(0, 200);
+  const medium = lines.find((l) => l.length >= 16);
+  if (medium) return medium.slice(0, 200);
+  const short = lines.find((l) => l.length >= 8);
+  return short ? short.slice(0, 200) : '';
 };
 const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00+09:00') - new Date(a + 'T00:00:00+09:00')) / 86400000);
 
@@ -174,21 +195,26 @@ function normalizeYouth(r) {
   if (r.SPRVSN_INST_CD_NM) contactBits.push(`소관: ${r.SPRVSN_INST_CD_NM}`);
   if (r.OPER_INST_CD_NM) contactBits.push(`운영: ${r.OPER_INST_CD_NM}`);
   if (r.SPRVSN_INST_PIC_TELNO) contactBits.push(`대표번호: ${r.SPRVSN_INST_PIC_TELNO.replace(/^(\d{4})(\d{4})$/, '$1-$2')}`);
+  const minAge = Number(r.SPRT_TRGT_MIN_AGE);
+  const maxAge = Number(r.SPRT_TRGT_MAX_AGE);
+  const ageOk = minAge >= 14 && maxAge <= 100 && minAge <= maxAge && maxAge > 0;
+  const ageLabel = !ageOk ? ''
+    : maxAge >= 99 ? `연령: 만 ${minAge}세 이상`
+      : minAge > 0 ? `연령: 만 ${minAge}세 ~ 만 ${maxAge}세` : `연령: 만 ${maxAge}세 이하`;
   const target = [
     String(r.ADD_APLY_QLFC_CND_CN || '').replace(/<[^>]+>/g, ''),
-    Number(r.SPRT_TRGT_MIN_AGE) > 0 && Number(r.SPRT_TRGT_MAX_AGE) < 100
-      ? `연령: 만 ${r.SPRT_TRGT_MIN_AGE}세 ~ 만 ${r.SPRT_TRGT_MAX_AGE}세` : '',
-    r.SPRT_TRGT_MIN_AGE === '0' && Number(r.SPRT_TRGT_MAX_AGE) < 100 ? `연령: 만 ${r.SPRT_TRGT_MAX_AGE}세 이하` : '',
+    ageLabel,
     r.MRG_STTS_NM && !/제한없음/.test(r.MRG_STTS_NM) ? `혼인: ${r.MRG_STTS_NM.replace(/\|/g, ', ')}` : '',
     r.EARN_CND_SE_CD === '0043002' && Number(r.EARN_MAX_AMT) < 99999
       ? `소득: 연 ${Number(r.EARN_MAX_AMT).toLocaleString()}만 원 이하` : '',
     r.EARN_ETC_CN,
   ].filter(Boolean).join('\n');
+  const policyName = clean(r.PLCY_NM);
   return {
     id: `yt-${r.DOCID}`,
     source: 'youth',
     sourceName: '온통청년(청년정책포털)',
-    title: clean(r.PLCY_NM),
+    title: policyName,
     org: tidy(r.SPRVSN_INST_CD_NM || ''),
     orgSub: tidy(r.OPER_INST_CD_NM || ''),
     majors, tags,
@@ -211,8 +237,8 @@ function normalizeYouth(r) {
     },
     region, regions,
     applyLabel: applyUrl ? '공식 안내·신청 페이지' : '온통청년 정책 상세',
-    applyUrl: applyUrl || `https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch?query=${encodeURIComponent(r.PLCY_NM || '')}`,
-    sourceUrl: `https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch?query=${encodeURIComponent(r.PLCY_NM || '')}`,
+    applyUrl: applyUrl || `https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch?query=${encodeURIComponent(policyName || '')}`,
+    sourceUrl: `https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch?query=${encodeURIComponent(policyName || '')}`,
     keywords: tidy(r.PLCY_KYWD_NM || '').split(',').filter(Boolean).slice(0, 6),
     views: Number(r.INQ_CNT || 0),
     updatedAt: String(r.LAST_MDFCN_DT || '').slice(0, 10),
@@ -335,7 +361,16 @@ async function collectBizinfo() {
         return tidy(out.replace(new RegExp('^\\s*[:：]\\s*'), '')).slice(0, 1500);
       };
       const tidyBiz = (t) => t.replace(/[◐⊙◌◎○◇□■▣]/g, '•').replace(/•\s*•/g, '•').replace(/\n{2,}/g, '\n');
-      const overview = tidyBiz(grab('사업개요', ['사업신청 방법', '문의처', '첨부파일']));
+      const overviewRaw = grab('사업개요', ['사업신청 방법', '문의처', '첨부파일']);
+      const overview = tidyBiz(overviewRaw);
+      // 공고의 사업개요에서 '☞' 로 시작하는 줄이 지원대상·자격인 경우가 많다.
+      const target = overviewRaw
+        .split('☞')
+        .slice(1)
+        .map((s) => s.split(/\n/)[0].trim().replace(/^[•·\-\s]+/, ''))
+        .filter((s) => s && s.length >= 4 && !/지원\s*(내용|규모|금액|기간)|신청\s*기간|문의/.test(s))
+        .slice(0, 3)
+        .join('\n');
       const method = tidyBiz(grab('사업신청 방법', ['문의처', '첨부파일', '해시태그']));
       const contact = grab('문의처', ['첨부파일', '해시태그', '본문출력파일']);
       const tags = [...html.matchAll(/#([가-힣A-Za-z0-9]+)/g)].map((x) => x[1]).slice(0, 12);
@@ -368,7 +403,7 @@ async function collectBizinfo() {
         lifecycle: [/청년/.test(t) ? '청년' : '', /여성/.test(t) ? '여성' : ''].filter(Boolean),
         summary: overview.slice(0, 220),
         benefit: overview,
-        target: '',
+        target,
         exclude: '',
         method,
         documents: '',
@@ -461,8 +496,10 @@ async function main() {
     guide = (g.items || []).map((it) => decorate({
       ...it,
       sourceName: '보건복지부 「2026 나에게 힘이 되는 복지서비스」',
-      summary: (it.benefit || '').split('\n')[0].slice(0, 200),
+      summary: readableFirst(it.benefit),
+      // 안내책자의 ‘알려드립니다’는 주의사항 한 곳에만 보여 준다(같은 글이 두 번 나오지 않게).
       exclude: it.notice || '',
+      notice: '',
       documents: '',
       period: { type: '상시', start: '', end: '', text: '상시·연중(세부 일정은 원문 확인)' },
       sourceUrl: 'https://www.bokjiro.go.kr/ssis-tbu/cms/pc/common/download/2026%20%EB%82%98%EC%97%90%EA%B2%8C%20%ED%9E%98%EC%9D%B4%20%EB%90%98%EB%8A%94%20%EB%B3%B5%EC%A7%80%EC%84%9C%EB%B9%84%EC%8A%A4_%ED%91%9C%EC%A7%80%ED%95%A9%EB%B3%B8%20%EC%B5%9C%EC%A2%85.pdf',
@@ -482,6 +519,16 @@ async function main() {
     if (score(it) > score(prev)) byTitle.set(key, it);
   }
   items = [...byTitle.values()];
+
+  // 분류는 한 곳에서: 제목·본문·장(章)을 근거로 태그와 대분류를 다시 정한다.
+  for (const it of items) {
+    const { tags, majors } = classify(it);
+    it.tags = tags;
+    it.majors = majors;
+    it.pop = popularity(it.title);
+    it.searchText = `${searchBlob(it)} ${tags.map((t) => TAG_LABELS[t] || '').join(' ')}`;
+    if (!it.summary) it.summary = readableFirst(it.benefit) || readableFirst(it.target);
+  }
 
   log('· 공식 링크 응답 검증');
   await verifyUrls(items);

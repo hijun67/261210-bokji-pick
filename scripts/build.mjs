@@ -3,6 +3,7 @@
 // src/ 의 정적 파일을 public/ 으로 복사하고 빌드 정보를 주입한다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ageFromTarget } from '../src/lib.mjs';
 
 const SRC = 'src';
 const OUT = 'public';
@@ -27,6 +28,9 @@ for (const it of data.items) {
     y: (it.summary || '').slice(0, 190),
     v: it.views || 0,
     src: it.source,
+    ag: ageFromTarget(it.target || '') || null,
+    pop: it.pop || 0,
+    x: (it.searchText || '').slice(0, 600),
   });
   detail[it.id] = {
     benefit: it.benefit || '',

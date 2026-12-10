@@ -83,6 +83,30 @@ test('빌드 정보가 주입됐다', () => {
   assert.ok(info.version);
 });
 
+test('상세 화면이 PDF 표를 실제 표로 그린다', () => {
+  const js = read('app.js');
+  assert.match(js, /function tableHTML/);
+  assert.match(js, /function renderRich/);
+  assert.match(js, /d-table/);
+  const css = read('style.css');
+  assert.match(css, /\.d-table th/);
+  assert.match(css, /\.d-table-wrap/);
+});
+
+test('세부 태그는 좁은 화면에서 접었다 펼 수 있다', () => {
+  const html = read('index.html');
+  assert.match(html, /id="tag-toggle"/);
+  assert.match(read('style.css'), /\.tag-panel\.is-collapsed/);
+});
+
+test('카드에 태그를 두 번 찍지 않는다', () => {
+  const js = read('app.js');
+  const card = js.slice(js.indexOf('function cardHTML'), js.indexOf('function renderList'));
+  const tags = card.match(/class="card-tags"/g) || [];
+  assert.equal(tags.length, 1, '카드 태그 줄은 한 곳만');
+  assert.ok(!card.includes('card-tags-tag'), '상단 중복 태그 없음');
+});
+
 test('개인정보·약관 페이지에 필수 항목이 있다', () => {
   const p = read('privacy.html');
   for (const kw of ['수집하는 개인정보', '보관 기간', '쿠키', '이용자의 권리', '문의처']) assert.ok(p.includes(kw), kw);

@@ -3,13 +3,13 @@
 정부지원금·복지혜택을 **공식 공개 자료**로만 정리해, 생애주기·소득·지역·분야 조건으로 찾아보는 정보 사이트입니다.
 
 - 라이브: <https://bokji-pick.pages.dev>
-- 수록: **586건** (2026-12-10 수집 기준)
+- 수록: **591건** (2026-12-11 수집 기준)
 
 ## 무엇을 담았나
 
 | 출처 | 성격 | 수록 |
 | --- | --- | --- |
-| 보건복지부·복지로 「2026 나에게 힘이 되는 복지서비스」 (383쪽) | 매년 발간되는 공식 복지서비스 안내책자를 제도 단위로 구조화 | 377건 |
+| 보건복지부·복지로 「2026 나에게 힘이 되는 복지서비스」 (383쪽) | 매년 발간되는 공식 복지서비스 안내책자를 제도 단위로 구조화 | 382건 |
 | 온통청년(국무조정실 청년정책포털) 정책검색 공개 API | 청년정책의 지원내용·자격요건·신청기간·제출서류·유의사항 원문 필드 | 170여 건 |
 | 기업마당(중소벤처기업부) 지원사업 공고 | 소상공인·중소기업·농어촌·생활안정 지원사업 공고 | 40여 건 |
 
@@ -24,7 +24,7 @@
 
 - **검색·필터**: 키워드 실시간 검색, 대분류 탭, 세부 태그(복수 선택), 생애주기, 지역, 신청 상태, 정렬(추천·마감임박·최신·이름)
 - **내 조건 간편 매칭**: 나이대·거주지역·가구 형태·소득 구간을 고르면 부합 가능성이 높은 항목을 위로 올리고 카드에 표시 (로그인 없이 브라우저 저장)
-- **상세 화면**: 지원 내용 / 자격 요건 체크리스트(내 조건과 대조) / 제외 대상·주의사항 / 신청 기간·단계별 방법 / 필요 서류 체크박스 / 문의처 / 출처·원문 링크 / 마감일 `.ics` 저장
+- **상세 화면**: 지원 내용 / 자격 요건 체크리스트(내 조건과 대조) / 제외 대상·주의사항 / 신청 기간·단계별 방법 / 필요 서류 체크박스 / 문의처 / 출처·원문 링크 / 마감일 `.ics` 저장. 안내책자의 표는 PDF 좌표를 읽어 실제 표(행·열·병합)로 복원해 보여 줍니다.
 - **내 혜택함**: 찜, 신청 완료 표시, 필요 서류 체크, 내 조건 저장 — 비로그인은 localStorage, 회원은 KV 동기화
 - **회원제**: 이메일 가입·로그인(PBKDF2 해시, 서명 세션 쿠키), 요청 횟수 제한
 - **콘텐츠**: 복지 가이드(기준 중위소득 표·소득인정액 계산·가구원 수 산정·신청 채널 비교·중복 수급·장려금 정리·이의신청·용어 해설), FAQ 10문항, 개인정보처리방침·이용약관
@@ -34,8 +34,9 @@
 ```
 src/                 화면 소스 (index·guide·about·privacy·terms, app.js, lib.mjs, style.css)
 scripts/
-  parse_guide.py     복지서비스 안내책자 PDF → data/guide.json (PyMuPDF로 제도 단위 파싱)
+  parse_guide.py     복지서비스 안내책자 PDF → data/guide.json (PyMuPDF로 제도 단위 파싱 + 표 복원)
   collect.mjs        온통청년 API + 기업마당 공고 수집, 안내책자 병합, 공식 링크 응답 검증
+  classify.mjs       제목·자격요건·장(章) 근거로 25개 태그·4개 대분류를 정하는 공용 분류기
   build.mjs          data/bokji.json → public/data/{list,detail}.json + src 자산 복사
   serve.mjs          로컬 확인용 정적+API 서버(메모리 KV)
 functions/api/       Cloudflare Pages Functions (signup·login·logout·me·state)
@@ -56,12 +57,17 @@ test/                node --test (데이터 무결성·필터 로직·API·빌�
 
 ```bash
 export PATH="/workspace/tools/node/node-v22.14.0-linux-x64/bin:$PATH"
-python3 scripts/parse_guide.py    # 안내책자 PDF → data/guide.json
-node scripts/collect.mjs          # 온통청년·기업마당 수집 + 링크 검증 → data/bokji.json
+python3 scripts/parse_guide.py    # 안내책자 PDF → data/guide.json (표 복원 포함)
+node scripts/collect.mjs          # 온통청년·기업마당 수집 + 분류 + 링크 검증 → data/bokji.json
 node scripts/build.mjs            # → public/
 node --test test/*.test.mjs       # 테스트
 node scripts/serve.mjs            # http://localhost:8788
 ```
+
+`parse_guide.py` 는 `data/raw/` 의 캐시를 씁니다. PDF에서 처음부터 다시 만들려면
+`data/raw/guide_entries.json`(제도 단위 본문), `tables.json`(페이지별 표 좌표),
+`chapters.json`(페이지별 장 이름)을 다시 생성해야 합니다. 표 캐시는 PyMuPDF
+`page.find_tables()` 로 만듭니다.
 
 ## 배포
 
