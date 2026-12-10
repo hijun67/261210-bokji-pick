@@ -1,15 +1,15 @@
 {
- "at": "2026-12-10T23:17:01.049Z",
+ "at": "2026-12-10T23:31:37.678Z",
  "stats": {
-  "total": 591,
+  "total": 592,
   "bySource": {
    "youth": 169,
    "bizinfo": 40,
-   "guide": 382
+   "guide": 383
   },
   "byMajor": {
    "bokji": 328,
-   "life": 314,
+   "life": 315,
    "housing": 73,
    "subsidy": 92
   },
@@ -31,8 +31,8 @@
    "parenting": 46,
    "newlywedhousing": 14,
    "newlywed": 20,
-   "edu": 24,
-   "family": 140,
+   "edu": 25,
+   "family": 141,
    "nearpoor": 34,
    "senior": 26,
    "green": 3,
@@ -40,7 +40,7 @@
    "workincentive": 1,
    "childincentive": 1
   },
-  "urlOk": 591,
+  "urlOk": 592,
   "urlFail": 0
  }
 }

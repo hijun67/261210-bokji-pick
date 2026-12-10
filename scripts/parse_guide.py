@@ -373,7 +373,7 @@ def find_table_region(lines, cells):
     def matched(c, acc):
         return c in acc or is_covered(c, acc)
 
-    def scan(min_hits):
+    def scan(min_hits, need_last=True):
         best = None
         for i in range(len(lines)):
             # 절 제목(Ⅰ대상·Ⅰ내용…)에서 시작하면 그 제목까지 표에 삼켜진다.
@@ -383,7 +383,8 @@ def find_table_region(lines, cells):
             for j in range(i, min(len(lines), i + max_span)):
                 acc += comp_lines[j]
                 hits = sum(1 for c in comp if matched(c, acc))
-                if hits >= min_hits and matched(comp[0], acc) and matched(comp[-1], acc) and len(acc) >= need_total * 0.6:
+                ends_ok = matched(comp[-1], acc) if need_last else True
+                if hits >= min_hits and matched(comp[0], acc) and ends_ok and len(acc) >= need_total * 0.6:
                     span = j - i + 1
                     if best is None or span < best[1] - best[0]:
                         best = (i, j + 1)
@@ -391,8 +392,8 @@ def find_table_region(lines, cells):
         return best
 
     # 먼저 모든 칸이 들어 있는 구간을 찾고, 여러 단으로 섞여 나오는 표만 기준을 낮춘다.
-    for ratio in (1.0, 0.85, 0.7):
-        found = scan(max(1, int(need_count * ratio)))
+    for ratio, need_last in ((1.0, True), (0.85, True), (0.7, False), (0.6, False)):
+        found = scan(max(1, int(need_count * ratio)), need_last)
         if found:
             return found
     return None
