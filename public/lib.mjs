@@ -134,12 +134,15 @@ export function buildChecks(profile = {}, it, d = {}) {
   const p = profile || {};
   const rows = [];
   const age = ageFromTarget(d.target);
+  const ageLabel = age
+    ? (age[1] >= 120 ? `만 ${age[0]}세 이상` : age[0] <= 0 ? `만 ${age[1]}세 이하` : `만 ${age[0]}세 ~ 만 ${age[1]}세`)
+    : '';
   if (age) {
     if (p.age) {
       const [lo, hi] = AGE_RANGE[p.age] || [0, 120];
-      rows.push({ label: `연령 요건: 만 ${age[0]}세 ~ 만 ${age[1]}세`, verdict: !(hi < age[0] || lo > age[1]) ? 'ok' : 'no' });
+      rows.push({ label: `연령 요건: ${ageLabel}`, verdict: !(hi < age[0] || lo > age[1]) ? 'ok' : 'no' });
     } else {
-      rows.push({ label: `연령 요건: 만 ${age[0]}세 ~ 만 ${age[1]}세`, verdict: 'unknown' });
+      rows.push({ label: `연령 요건: ${ageLabel}`, verdict: 'unknown' });
     }
   }
   if (it.r && it.r !== '전국') {
