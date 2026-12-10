@@ -56,12 +56,23 @@ export function timingSafeEqual(a, b) {
   return out === 0;
 }
 
-function secretOf(env) {
-  return env.SESSION_SECRET || 'bokji-pick-local-development-secret-change-me';
+/**
+ * 세션 서명 키. 환경변수 SESSION_SECRET 이 있으면 그것을, 없으면 KV에 한 번 만들어 둔
+ * 무작위 키를 쓴다(운영자가 비밀 값을 직접 다루지 않아도 되게 하기 위함).
+ */
+async function secretOf(env) {
+  if (env.SESSION_SECRET) return env.SESSION_SECRET;
+  if (!env.BOKJI_KV) return 'bokji-pick-local-development-secret-change-me';
+  let key = await env.BOKJI_KV.get('sys:sesskey');
+  if (!key) {
+    key = b64u.enc(randomBytes(32));
+    await env.BOKJI_KV.put('sys:sesskey', key);
+  }
+  return key;
 }
 
 export async function hmac(msg, env) {
-  const key = await crypto.subtle.importKey('raw', enc.encode(secretOf(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const key = await crypto.subtle.importKey('raw', enc.encode(await secretOf(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(msg));
   return b64u.enc(new Uint8Array(sig));
 }
