@@ -1,0 +1,46 @@
+{
+ "at": "2026-12-10T14:44:27.434Z",
+ "stats": {
+  "total": 585,
+  "bySource": {
+   "youth": 169,
+   "bizinfo": 39,
+   "guide": 377
+  },
+  "byMajor": {
+   "life": 325,
+   "housing": 80,
+   "subsidy": 91,
+   "bokji": 310
+  },
+  "byTag": {
+   "job": 95,
+   "youthrent": 37,
+   "youthhousing": 59,
+   "lowincomehousing": 44,
+   "livingfund": 27,
+   "youthsaving": 12,
+   "utility": 41,
+   "medical": 41,
+   "farm": 24,
+   "youth": 100,
+   "smallbiz": 30,
+   "sme": 11,
+   "newlywedhousing": 24,
+   "newlywed": 27,
+   "green": 5,
+   "parenting": 96,
+   "edu": 51,
+   "birth": 73,
+   "basic": 102,
+   "nearpoor": 54,
+   "family": 129,
+   "senior": 45,
+   "veteran": 19,
+   "workincentive": 1,
+   "childincentive": 1
+  },
+  "urlOk": 585,
+  "urlFail": 0
+ }
+}

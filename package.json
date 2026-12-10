@@ -1,0 +1,14 @@
+{
+  "name": "bokji-pick",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "복지픽(BokjiPick) — 정부지원금·복지혜택 공식 데이터 수집·필터 사이트",
+  "scripts": {
+    "collect": "node scripts/collect.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/",
+    "serve": "node scripts/serve.mjs",
+    "deploy": "wrangler pages deploy public --project-name bokji-pick"
+  }
+}
