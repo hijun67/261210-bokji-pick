@@ -234,6 +234,7 @@ async function openDetail(id) {
   const periodText = d.periodText || it.p || '';
   const ddayText = it.d != null && it.s !== 'always' ? `D-${Math.max(it.d, 0)}` : '';
   const hasICS = /(\d{4}-\d{2}-\d{2})\s*$/.test(periodText) || /마감|까지/.test(periodText);
+  const isBiz = it.src === 'bizinfo';
 
   $('#detail-body').innerHTML = `
     <div class="detail-head">
@@ -281,15 +282,17 @@ async function openDetail(id) {
       </div>
 
       <div class="d-sec">
-        <h3><span class="ico">📎</span>필요 서류 <span class="muted small" style="font-weight:500">${docs.common ? '— 복지급여 신청 공통 서류' : '— 체크하며 준비하세요'}</span></h3>
-        <div class="d-chk">
+        <h3><span class="ico">📎</span>필요 서류 <span class="muted small" style="font-weight:500">${docs.common ? (isBiz ? '— 공고문 확인' : '— 복지급여 신청 공통 서류') : '— 체크하며 준비하세요'}</span></h3>
+        ${docs.common && isBiz
+          ? `<div class="d-note d-text">이 공고의 제출 서류·서식은 원문 공고문과 첨부파일(신청서식)에 있습니다. 아래 ‘공고 원문 바로가기’에서 확인하세요.</div>`
+          : `<div class="d-chk">
           ${docs.items.map((doc, i) => `
             <label>
               <input type="checkbox" data-doc="${i}" ${docState.includes(i) ? 'checked' : ''} />
               <span>${esc(doc)}</span>
             </label>`).join('')}
-        </div>
-        ${docs.common ? '<p class="muted small" style="margin-top:8px">제도별로 추가 서류(임대차계약서·재학증명서·진단서 등)를 요구할 수 있습니다. 신청 전 담당 기관에 확인하세요.</p>' : ''}
+        </div>`}
+        ${docs.common && !isBiz ? '<p class="muted small" style="margin-top:8px">제도별로 추가 서류(임대차계약서·재학증명서·진단서 등)를 요구할 수 있습니다. 신청 전 담당 기관에 확인하세요.</p>' : ''}
       </div>
 
       <div class="d-sec">
