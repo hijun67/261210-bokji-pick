@@ -66,3 +66,26 @@ node scripts/build.mjs && node --test test/*.test.mjs
   `providers`(google/kakao true, naver false), OAuth 시작(키 없음 302 안내·키 있음 제공자 화면+state), state 불일치 거부,
   구글 콜백(모킹) 회원 생성·재로그인 동일 회원, 파트너 링크 `pn=661` 강제·중복 제거.
 - `test/html.test.mjs` — 헤더 로그인/회원가입, 소셜 버튼(네이버 없음), 게이트 마크업, 제휴 고지, 파트너 카드, 개인정보처리방침 문구.
+
+## 7. 배포·실측 검증 (2026-12-12 07:1x~07:3x KST)
+
+- 커밋 `d6f8a6b`(v1.2.0) → GitHub push → Pages 자동 빌드 `94207df0` 성공. 모바일 토스트 위치 수정 커밋 → `d027b8a9` 성공.
+- 라이브 `https://bokji-pick.pages.dev`
+  - `GET /api/auth/providers` → `{"ok":true,"providers":{"google":true,"kakao":true,"naver":false}}`
+  - `GET /api/auth/google` → 302 `accounts.google.com/o/oauth2/v2/auth`, `redirect_uri=https://bokji-pick.pages.dev/api/auth/google/callback`
+  - `GET /api/auth/kakao` → 302 `kauth.kakao.com/oauth/authorize`, `redirect_uri=https://bokji-pick.pages.dev/api/auth/kakao/callback`
+  - `POST /api/auth/gate`(세션 없음) → 401, `GET /api/partner/news?limit=2` → 기사 2건 모두 `pn=661`
+  - 일반 회원가입 → 게이트 표시 → 기사 새 탭(`m.newspic.kr/view.html?...&pn=661`) → 이용권 발급 → 헤더 `⏱ 59분 59초 · 24:00 리셋`, 배너 `1시간 이용권 사용 중 — 남은 시간 … · 매일 24:00(자정)에 초기화`, 새로고침 뒤에도 유지
+  - 실제 구글 로그인(`hijun671@gmail.com`) → 회원가입 처리 → 게이트 → 기사 → 이용권(`59분 41초`) → 로그아웃
+  - 실제 카카오 로그인(카카오 계정 `한일`) → 회원가입 처리 → 게이트 → 기사 → 이용권(`59분 47초`)
+  - 기존 기능: 공식 자료 **592건**, `청년월세` 검색 8건, 상세 모달 7개 섹션, 비회원 찜→내 혜택함 1건, 대분류(주거·자산) 73건 정상
+  - 콘솔·페이지 오류 0건
+- 캡처: `exports/bokji-pick/evidence-1212/` (d1~d11, m1~m7)
+- 임시 Cloudflare API 토큰 2개(Pages 편집 / Workers KV 편집)는 작업 뒤 삭제하고 `Invalid API Token`(401) 확인. Instinct 토큰 2개는 건드리지 않음.
+- KV 정리: QA 테스트 계정 4건(`qa1212-*`·`qa1212b-*`·`qaexp-*`)과 해당 `uid:` 키 삭제. 남은 회원은 구글(`user:hijun671@gmail.com`)·카카오(`user:sns-kakao-5210789694@bokji-pick.local`) 2명.
+
+## 8. 남은 것 / 확인 못 한 것
+
+- 구글 동의 화면 앱 이름이 `이벤트픽`으로 표시됩니다(프로젝트 공통 브랜딩). 복지픽용으로 보이게 하려면 별도 GCP 프로젝트를 만들어야 합니다.
+- 1시간 경과 후 실제 자동 로그아웃은 시간이 지나야 확인할 수 있습니다. 서버 쪽은 만료 검사·쿠키 `Max-Age`를 단위 테스트로, 화면 쪽은 만료 시 타이머가 알림·재로그인 상태로 바꾸는 경로를 확인했습니다.
+- 카카오 계정은 이메일 동의항목이 없어 내부 키(`sns-kakao-…@bokji-pick.local`)로 저장되고 화면에는 이메일이 비어 보입니다.
