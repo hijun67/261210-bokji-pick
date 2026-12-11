@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://bokji-pick.pages.dev/sitemap.xml
+Sitemap: https://welfare.cones.info/sitemap.xml

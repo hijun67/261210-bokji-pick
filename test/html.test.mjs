@@ -26,7 +26,7 @@ test('모바일 메타 태그와 SEO 기본기가 있다', () => {
   const html = read('index.html');
   assert.match(html, /<meta name="viewport" content="width=device-width/);
   assert.match(html, /<meta name="description" content="[^"]{50,}"/);
-  assert.match(html, /<link rel="canonical" href="https:\/\/bokji-pick\.pages\.dev\/"/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/welfare\.cones\.info\/"/);
   assert.match(html, /application\/ld\+json/);
   assert.match(html, /og:title/);
 });
@@ -34,8 +34,8 @@ test('모바일 메타 태그와 SEO 기본기가 있다', () => {
 test('애드센스 준비 파일이 있다', () => {
   const ads = read('ads.txt');
   assert.match(ads, /google\.com, pub-\d+, DIRECT/);
-  assert.match(read('robots.txt'), /Sitemap: https:\/\/bokji-pick\.pages\.dev\/sitemap\.xml/);
-  assert.match(read('sitemap.xml'), /<loc>https:\/\/bokji-pick\.pages\.dev\/<\/loc>/);
+  assert.match(read('robots.txt'), /Sitemap: https:\/\/welfare\.cones\.info\/sitemap\.xml/);
+  assert.match(read('sitemap.xml'), /<loc>https:\/\/welfare\.cones\.info\/<\/loc>/);
 });
 
 test('가이드·FAQ 콘텐츠가 충분히 길다', () => {

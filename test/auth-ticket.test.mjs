@@ -15,7 +15,7 @@ function makeKV() {
 
 const baseEnv = (extra = {}) => ({ BOKJI_KV: makeKV(), SESSION_SECRET: 'test-secret', ...extra });
 const ctx = (request, env) => ({ request, env });
-const post = (path, body, headers = {}) => new Request('https://bokji-pick.pages.dev' + path, {
+const post = (path, body, headers = {}) => new Request('https://welfare.cones.info' + path, {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
 });
 const cookieOf = (res) => (res.headers.get('Set-Cookie') || '').split(';')[0];
@@ -155,21 +155,21 @@ test('providers 는 구글·카카오 키 유무를 알려 주고 네이버는 �
 
 test('키가 없으면 소셜 로그인은 대기 안내로 돌려보낸다', async () => {
   const env = baseEnv();
-  const res = await googleStart({ request: new Request('https://bokji-pick.pages.dev/api/auth/google'), env });
+  const res = await googleStart({ request: new Request('https://welfare.cones.info/api/auth/google'), env });
   assert.equal(res.status, 302);
   assert.match(res.headers.get('location'), /login=oauth_pending/);
-  const jsonRes = await googleStart({ request: new Request('https://bokji-pick.pages.dev/api/auth/google?format=json'), env });
+  const jsonRes = await googleStart({ request: new Request('https://welfare.cones.info/api/auth/google?format=json'), env });
   assert.equal(jsonRes.status, 503);
 });
 
 test('키가 있으면 제공자 화면으로 state 와 콜백 주소를 붙여 보낸다', async () => {
   const env = baseEnv({ GOOGLE_CLIENT_ID: 'g-id', GOOGLE_CLIENT_SECRET: 'g-secret' });
-  const res = await googleStart({ request: new Request('https://bokji-pick.pages.dev/api/auth/google'), env });
+  const res = await googleStart({ request: new Request('https://welfare.cones.info/api/auth/google'), env });
   assert.equal(res.status, 302);
   const url = new URL(res.headers.get('location'));
   assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.equal(url.searchParams.get('client_id'), 'g-id');
-  assert.equal(url.searchParams.get('redirect_uri'), 'https://bokji-pick.pages.dev/api/auth/google/callback');
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://welfare.cones.info/api/auth/google/callback');
   assert.ok(url.searchParams.get('state'));
   assert.match(res.headers.get('Set-Cookie'), /bp_oauth_state=/);
 });
@@ -177,7 +177,7 @@ test('키가 있으면 제공자 화면으로 state 와 콜백 주소를 붙여 
 test('콜백 state 가 다르면 로그인시키지 않는다', async () => {
   const env = baseEnv({ GOOGLE_CLIENT_ID: 'g-id', GOOGLE_CLIENT_SECRET: 'g-secret' });
   const res = await googleCallback({
-    request: new Request('https://bokji-pick.pages.dev/api/auth/google/callback?code=abc&state=wrong', {
+    request: new Request('https://welfare.cones.info/api/auth/google/callback?code=abc&state=wrong', {
       headers: { Cookie: 'bp_oauth_state=right.google' },
     }),
     env,
@@ -202,7 +202,7 @@ test('구글 콜백: 토큰·프로필을 받아 회원을 만들고 세션을 �
   };
   try {
     const res = await googleCallback({
-      request: new Request('https://bokji-pick.pages.dev/api/auth/google/callback?code=abc&state=st1', {
+      request: new Request('https://welfare.cones.info/api/auth/google/callback?code=abc&state=st1', {
         headers: { Cookie: 'bp_oauth_state=st1.google' },
       }),
       env,
@@ -221,7 +221,7 @@ test('구글 콜백: 토큰·프로필을 받아 회원을 만들고 세션을 �
 
     // 같은 구글 계정으로 다시 로그인하면 같은 회원(중복 가입 없음)
     const again = await googleCallback({
-      request: new Request('https://bokji-pick.pages.dev/api/auth/google/callback?code=abc&state=st2', {
+      request: new Request('https://welfare.cones.info/api/auth/google/callback?code=abc&state=st2', {
         headers: { Cookie: 'bp_oauth_state=st2.google' },
       }),
       env,

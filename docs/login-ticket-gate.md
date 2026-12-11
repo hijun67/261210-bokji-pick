@@ -1,6 +1,6 @@
 # 로그인·자정 리셋·1시간 이용권·뉴스픽 입장 게이트 (v1.2.0, 2026-12-12)
 
-`https://bokji-pick.pages.dev`에 회원가입·로그인(구글·카카오·일반), 한국 시간 자정(24:00) 리셋,
+`https://welfare.cones.info`에 회원가입·로그인(구글·카카오·일반), 한국 시간 자정(24:00) 리셋,
 1시간 이용권, 뉴스픽 파트너스(`pn=661`) 기사 읽고 입장하는 게이트를 붙인 기록입니다. 비밀값은 이 문서에 적지 않습니다.
 
 ## 1. 로그인
@@ -48,10 +48,10 @@
 ## 5. 설정 (대시보드·콘솔)
 
 - Google Cloud `eventpick-oauth-test` → OAuth 클라이언트 `EventPick OAuth Test Web` 승인된 리디렉션 URI에
-  `https://bokji-pick.pages.dev/api/auth/google/callback` 추가(기존 이벤트픽 URI 유지).
+  `https://welfare.cones.info/api/auth/google/callback` 추가(기존 이벤트픽 URI 유지).
   ※ 동의 화면 앱 이름은 프로젝트 공통이라 `이벤트픽`으로 표시됩니다(별도 프로젝트를 만들지 않는 한 바꿀 수 없음).
 - 카카오 디벨로퍼스 앱 `1663416` → 플랫폼 키(REST API 키) → 카카오 로그인 리다이렉트 URI에
-  `https://bokji-pick.pages.dev/api/auth/kakao/callback` 추가(기존 뉴스픽·ACS·이벤트픽 URI 유지). 클라이언트 시크릿은 기존 값 그대로 사용.
+  `https://welfare.cones.info/api/auth/kakao/callback` 추가(기존 뉴스픽·ACS·이벤트픽 URI 유지). 클라이언트 시크릿은 기존 값 그대로 사용.
 - Cloudflare Pages `bokji-pick` 프로덕션 환경변수: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`(secret), `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET`(secret).
   KV `BOKJI_KV`(id `ca0aa49a2286446ab240e5be4cef80aa`)는 그대로.
 
@@ -70,10 +70,10 @@ node scripts/build.mjs && node --test test/*.test.mjs
 ## 7. 배포·실측 검증 (2026-12-12 07:1x~07:3x KST)
 
 - 커밋 `d6f8a6b`(v1.2.0) → GitHub push → Pages 자동 빌드 `94207df0` 성공. 모바일 토스트 위치 수정 커밋 → `d027b8a9` 성공.
-- 라이브 `https://bokji-pick.pages.dev`
+- 라이브 `https://welfare.cones.info`
   - `GET /api/auth/providers` → `{"ok":true,"providers":{"google":true,"kakao":true,"naver":false}}`
-  - `GET /api/auth/google` → 302 `accounts.google.com/o/oauth2/v2/auth`, `redirect_uri=https://bokji-pick.pages.dev/api/auth/google/callback`
-  - `GET /api/auth/kakao` → 302 `kauth.kakao.com/oauth/authorize`, `redirect_uri=https://bokji-pick.pages.dev/api/auth/kakao/callback`
+  - `GET /api/auth/google` → 302 `accounts.google.com/o/oauth2/v2/auth`, `redirect_uri=https://welfare.cones.info/api/auth/google/callback`
+  - `GET /api/auth/kakao` → 302 `kauth.kakao.com/oauth/authorize`, `redirect_uri=https://welfare.cones.info/api/auth/kakao/callback`
   - `POST /api/auth/gate`(세션 없음) → 401, `GET /api/partner/news?limit=2` → 기사 2건 모두 `pn=661`
   - 일반 회원가입 → 게이트 표시 → 기사 새 탭(`m.newspic.kr/view.html?...&pn=661`) → 이용권 발급 → 헤더 `⏱ 59분 59초 · 24:00 리셋`, 배너 `1시간 이용권 사용 중 — 남은 시간 … · 매일 24:00(자정)에 초기화`, 새로고침 뒤에도 유지
   - 실제 구글 로그인(`hijun671@gmail.com`) → 회원가입 처리 → 게이트 → 기사 → 이용권(`59분 41초`) → 로그아웃

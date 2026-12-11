@@ -7,7 +7,7 @@
 //   둘 다 없으면 빈 목록 → 화면에는 카드가 나오지 않을 뿐 사이트 기능은 그대로입니다.
 import { NEWSPIC_PARTNER, parseNewspicHtml, toPartnerArticles } from './_lib.js';
 
-const UA = 'BokjiPickBot/1.0 (+partner native cards; https://bokji-pick.pages.dev/about)';
+const UA = 'BokjiPickBot/1.0 (+partner native cards; https://welfare.cones.info/about)';
 const KV_KEY = 'partner:news:v1';
 const FRESH_MS = 10 * 60 * 1000;
 
