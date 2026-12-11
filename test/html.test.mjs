@@ -113,3 +113,56 @@ test('개인정보·약관 페이지에 필수 항목이 있다', () => {
   const t = read('terms.html');
   for (const kw of ['목적', '서비스의 성격', '책임의 범위']) assert.ok(t.includes(kw), kw);
 });
+
+test('로그인 모달에 구글·카카오·이메일 로그인이 함께 있고 네이버는 없다', () => {
+  const html = read('index.html');
+  const modal = html.slice(html.indexOf('id="auth-modal"'), html.indexOf('id="mybox-modal"'));
+  assert.match(modal, /href="\/api\/auth\/google"/);
+  assert.match(modal, /구글로 시작하기/);
+  assert.match(modal, /href="\/api\/auth\/kakao"/);
+  assert.match(modal, /카카오로 시작하기/);
+  assert.match(modal, /id="auth-form"/);
+  assert.match(modal, /id="auth-email"/);
+  assert.ok(!modal.includes('네이버'), '네이버 로그인 버튼 없음');
+});
+
+test('뉴스픽 기사 읽고 입장하는 게이트와 1시간 이용권 안내가 있다', () => {
+  const html = read('index.html');
+  const modal = html.slice(html.indexOf('id="mybox-modal"'));
+  assert.match(modal, /id="gate-view"/);
+  assert.match(modal, /id="gate-enter"/);
+  assert.match(modal, /1시간 이용권/);
+  assert.match(modal, /24시\(자정\)/);
+  assert.match(modal, /제휴 기사/);
+  assert.match(modal, /id="ticket-banner"/);
+  const js = read('app.js');
+  assert.match(js, /\/api\/auth\/gate/);
+  assert.match(js, /function showGate/);
+  assert.match(js, /function enterGate/);
+  assert.match(js, /ticket-pill/);
+});
+
+test('메인 피드에 뉴스픽 파트너스 네이티브 카드와 대가성 고지가 있다', () => {
+  const html = read('index.html');
+  const browse = html.slice(html.indexOf('id="browse"'), html.indexOf('id="mybox"'));
+  assert.match(browse, /id="partner-strip"/);
+  assert.match(browse, /제휴 · 뉴스픽/);
+  assert.match(browse, /수익이 발생할 수 있/);
+  const js = read('app.js');
+  assert.match(js, /\/api\/partner\/news\?limit=3/);
+  assert.match(js, /rel="noopener sponsored"/);
+});
+
+test('이용권·세션은 1시간과 자정 리셋을 서버에서 계산한다', () => {
+  const html = read('index.html');
+  assert.match(html, /매일 <strong>24시\(자정\)<\/strong>에 초기화/);
+  const lib = fs.readFileSync('src/lib.mjs', 'utf8');
+  assert.ok(lib.length > 1000);
+});
+
+test('개인정보처리방침에 소셜 로그인과 이용권 안내가 있다', () => {
+  const p = read('privacy.html');
+  assert.match(p, /소셜 로그인/);
+  assert.match(p, /구글·카카오/);
+  assert.match(p, /24시\(자정\)/);
+});

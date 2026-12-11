@@ -11,6 +11,10 @@ const PORT = Number(process.env.PORT || 8788);
 const kvMap = new Map();
 const env = {
   SESSION_SECRET: 'local-dev-secret',
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || '',
+  KAKAO_CLIENT_ID: process.env.KAKAO_CLIENT_ID || '',
+  KAKAO_CLIENT_SECRET: process.env.KAKAO_CLIENT_SECRET || '',
   BOKJI_KV: {
     async get(k) { return kvMap.has(k) ? kvMap.get(k) : null; },
     async put(k, v) { kvMap.set(k, v); },
@@ -26,6 +30,13 @@ const routes = {
   'api/auth/login': () => import('../functions/api/auth/login.js'),
   'api/auth/logout': () => import('../functions/api/auth/logout.js'),
   'api/auth/me': () => import('../functions/api/auth/me.js'),
+  'api/auth/providers': () => import('../functions/api/auth/providers.js'),
+  'api/auth/gate': () => import('../functions/api/auth/gate.js'),
+  'api/auth/google': () => import('../functions/api/auth/google.js'),
+  'api/auth/google/callback': () => import('../functions/api/auth/google/callback.js'),
+  'api/auth/kakao': () => import('../functions/api/auth/kakao.js'),
+  'api/auth/kakao/callback': () => import('../functions/api/auth/kakao/callback.js'),
+  'api/partner/news': () => import('../functions/api/partner/news.js'),
   'api/me/state': () => import('../functions/api/me/state.js'),
 };
 
@@ -55,7 +66,10 @@ const server = http.createServer(async (req, res) => {
       body: ['GET', 'HEAD'].includes(method) ? undefined : Buffer.concat(chunks),
     });
     const out = await fn({ request, env, params: {} });
-    const headers = Object.fromEntries(out.headers.entries());
+    const headers = {};
+    for (const [k, v] of out.headers.entries()) {
+      headers[k] = headers[k] ? `${headers[k]}, ${v}` : v;
+    }
     res.writeHead(out.status, headers);
     return res.end(Buffer.from(await out.arrayBuffer()));
   }

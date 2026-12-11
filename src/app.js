@@ -17,6 +17,8 @@ const store = {
   docs: {},
   profile: {},
   user: null,
+  ticket: null,
+  gatePassed: false,
 };
 
 const state = {
@@ -27,6 +29,9 @@ const state = {
   matchOnly: false,
   shown: PAGE_SIZE,
   meta: null,
+  partner: [],
+  gateArticle: null,
+  gateLoading: null,
 };
 
 /* ───────────────────────────── 저장소 */
@@ -417,13 +422,166 @@ function updateCounts() {
   const ca = $('#cnt-applied'); if (ca) ca.textContent = store.applied.size;
 }
 
-/* ───────────────────────────── 내 혜택함 */
+/* ───────────────────────────── 내 혜택함 · 입장 게이트 · 이용권 */
 function openMybox(tab = 'saved') {
   $('#mybox-modal').hidden = false;
   document.body.style.overflow = 'hidden';
+  // 회원인데 이용권이 없으면(로그인 직후·만료) 뉴스픽 기사 입장 게이트를 먼저 보여 줍니다.
+  if (store.user && !(store.ticket && store.ticket.active && ticketRemainingMs() > 0)) {
+    showGate();
+    return;
+  }
+  showBox(tab);
+}
+
+function showBox(tab = 'saved') {
+  $('#gate-view').hidden = true;
+  $('#mybox-tabs').hidden = false;
+  $('#mybox-body').hidden = false;
   renderMybox(tab);
+  renderTicketBanner();
   $$('.mybox-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.box === tab));
 }
+
+function ticketRemainingMs() {
+  const t = store.ticket;
+  if (!t || !t.active || !t.expiresAt) return 0;
+  const ms = Date.parse(t.expiresAt) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : 0;
+}
+
+function fmtRemain(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m}분 ${String(s % 60).padStart(2, '0')}초` : `${s}초`;
+}
+
+function resetLabel() {
+  const iso = store.ticket && store.ticket.resetAt;
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '24:00';
+  const label = d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  // 자정은 00:00 대신 '24:00'으로 표시합니다(매일 24시 리셋).
+  return label === '00:00' ? '24:00' : label;
+}
+
+let ticketTimer = null;
+function startTicketClock() {
+  clearInterval(ticketTimer);
+  if (!store.user) return;
+  ticketTimer = setInterval(() => {
+    if (!store.ticket || !store.ticket.active) return;
+    const ms = ticketRemainingMs();
+    if (ms <= 0) {
+      // 1시간(또는 자정)이 지나면 이용권이 끝납니다. 세션도 함께 끝났는지 서버에 확인합니다.
+      store.ticket = { ...store.ticket, active: false, remainingMs: 0 };
+      store.gatePassed = false;
+      renderAuthSlot();
+      renderTicketBanner();
+      toast('이용권이 만료되었습니다. 뉴스픽 기사를 읽고 다시 발급받아 주세요.');
+      checkAuth();
+      return;
+    }
+    const pill = $('#ticket-pill');
+    if (pill) pill.textContent = `⏱ ${fmtRemain(ms)} · ${resetLabel()} 리셋`;
+    const banner = $('#ticket-banner-remain');
+    if (banner) banner.textContent = fmtRemain(ms);
+  }, 1000);
+}
+
+function renderTicketBanner() {
+  const el = $('#ticket-banner');
+  if (!el) return;
+  if (!store.user || !(store.ticket && store.ticket.active)) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.innerHTML = `⏱ <strong>1시간 이용권</strong> 사용 중 — 남은 시간 <strong id="ticket-banner-remain">${fmtRemain(ticketRemainingMs())}</strong> · 매일 <strong>${resetLabel()}(자정)</strong>에 초기화됩니다.`;
+}
+
+function gateCardHTML(a) {
+  const thumb = a.image
+    ? `<span class="gate-thumb" style="background-image:url('${esc(a.image)}')" aria-hidden="true"></span>`
+    : '<span class="gate-thumb gate-thumb-empty" aria-hidden="true">뉴스</span>';
+  return `<a class="gate-article" href="${esc(a.url)}" target="_blank" rel="noopener sponsored">
+    ${thumb}
+    <span class="gate-body">
+      <span class="partner-kicker">제휴 · 뉴스픽</span>
+      <span class="gate-title">${esc(a.title)}</span>
+      <span class="gate-src">${esc(a.source || '뉴스픽')} · 새 탭에서 열림</span>
+    </span>
+  </a>`;
+}
+
+async function loadGateArticle() {
+  if (state.gateArticle) return state.gateArticle;
+  if (!state.gateLoading) {
+    state.gateLoading = fetch('/api/partner/news?limit=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const list = (json && json.articles) || [];
+        state.gateArticle = list[0] || null;
+        return state.gateArticle;
+      })
+      .catch(() => null);
+  }
+  return state.gateLoading;
+}
+
+async function showGate() {
+  const gate = $('#gate-view');
+  if (!gate) return;
+  gate.hidden = false;
+  $('#mybox-tabs').hidden = true;
+  $('#mybox-body').hidden = true;
+  $('#ticket-banner').hidden = true;
+  const card = $('#gate-card');
+  const btn = $('#gate-enter');
+  btn.disabled = true;
+  card.innerHTML = '<div class="gate-empty">뉴스픽 기사를 불러오는 중…</div>';
+  const article = await loadGateArticle();
+  if (article) {
+    card.innerHTML = gateCardHTML(article);
+    btn.textContent = '기사 읽고 1시간 이용권 받기';
+  } else {
+    card.innerHTML = '<div class="gate-empty">기사를 불러오지 못했습니다. 그래도 입장하고 1시간 이용권을 받을 수 있습니다.</div>';
+    btn.textContent = '바로 입장하고 1시간 이용권 받기';
+  }
+  btn.disabled = false;
+}
+
+async function enterGate() {
+  const btn = $('#gate-enter');
+  if (!btn) return;
+  const article = state.gateArticle;
+  // 기사는 새 탭으로 한 번 열어 주고(팝업 차단 방지를 위해 먼저), 이용권을 발급합니다.
+  if (article && article.url) window.open(article.url, '_blank', 'noopener');
+  btn.disabled = true;
+  btn.textContent = '이용권 발급 중…';
+  try {
+    const res = await fetch('/api/auth/gate', { method: 'POST', credentials: 'same-origin' });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) {
+      if (res.status === 401) {
+        toast('로그인이 만료되었습니다. 다시 로그인한 뒤 이용권을 받아 주세요.');
+        openAuth('login');
+      } else {
+        toast(json.message || '이용권을 발급하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      }
+      return;
+    }
+    store.ticket = json.ticket;
+    store.gatePassed = true;
+    renderAuthSlot();
+    startTicketClock();
+    showBox('saved');
+    toast('1시간 이용권이 발급되었습니다. 매일 24시(자정)에 초기화됩니다.');
+  } catch {
+    toast('네트워크 오류로 이용권을 발급하지 못했습니다.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = article ? '기사 읽고 1시간 이용권 받기' : '바로 입장하고 1시간 이용권 받기';
+  }
+}
+
 function renderMybox(tab = 'saved') {
   const body = $('#mybox-body');
   updateCounts();
@@ -498,14 +656,16 @@ function renderMybox(tab = 'saved') {
 async function checkAuth() {
   try {
     const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-    if (!res.ok) return;
-    const json = await res.json();
-    if (json.user) {
-      store.user = json.user;
-      await mergeServerState();
+    if (res.ok) {
+      const json = await res.json();
+      store.user = json.user || null;
+      store.ticket = json.ticket || null;
+      store.gatePassed = Boolean(json.gatePassed);
+      if (store.user) await mergeServerState();
     }
   } catch { /* 비회원 */ }
   renderAuthSlot();
+  startTicketClock();
 }
 
 async function mergeServerState() {
@@ -528,12 +688,18 @@ async function mergeServerState() {
 
 function renderAuthSlot() {
   const slot = $('#auth-slot');
+  if (!slot) return;
   if (store.user) {
     const initial = (store.user.name || store.user.email || '?').slice(0, 1).toUpperCase();
+    const active = Boolean(store.ticket && store.ticket.active && ticketRemainingMs() > 0);
+    const pill = active
+      ? `<button type="button" class="ticket-pill is-on" id="ticket-pill" data-ticket="open" title="이용권은 매일 24시(자정)에 초기화됩니다.">⏱ ${fmtRemain(ticketRemainingMs())} · ${resetLabel()} 리셋</button>`
+      : `<button type="button" class="ticket-pill is-off" id="ticket-pill" data-ticket="issue" title="뉴스픽 기사를 읽고 1시간 이용권을 받으세요. 매일 24시에 초기화됩니다.">🎫 이용권 받기</button>`;
     slot.innerHTML = `
       <div class="auth-member">
         <span class="avatar" aria-hidden="true">${esc(initial)}</span>
-        <span class="member-name">${esc(store.user.name || store.user.email.split('@')[0])}</span>
+        <span class="member-name">${esc(store.user.name || (store.user.email || '').split('@')[0] || '회원')}</span>
+        ${pill}
         <button type="button" class="btn btn-ghost btn-sm" id="logout">로그아웃</button>
       </div>`;
     $('#logout').addEventListener('click', logout);
@@ -542,6 +708,7 @@ function renderAuthSlot() {
     slot.innerHTML = `
       <button type="button" class="btn btn-ghost" data-auth="login">로그인</button>
       <button type="button" class="btn btn-primary" data-auth="signup">회원가입</button>`;
+    const cta = $('#cta-signup'); if (cta) cta.hidden = false;
   }
 }
 
@@ -599,14 +766,19 @@ async function submitAuth(e) {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(localPayload()),
     }).catch(() => {});
+    // 로그인하면 세션은 1시간(자정 상한)이고, 이용권은 뉴스픽 기사를 읽고 입장해야 발급됩니다.
+    store.ticket = null;
+    store.gatePassed = false;
     btn.disabled = false;
     btn.textContent = tab === 'signup' ? '회원가입' : '로그인';
     $('#auth-modal').hidden = true;
     document.body.style.overflow = '';
     renderAuthSlot();
+    startTicketClock();
     updateCounts();
     renderList();
-    toast(tab === 'signup' ? `${store.user.name || '회원'}님, 환영합니다!` : '로그인했습니다.');
+    toast(tab === 'signup' ? `${store.user.name || '회원'}님, 환영합니다! 뉴스픽 기사를 읽고 1시간 이용권을 받아 주세요.` : '로그인했습니다. 뉴스픽 기사를 읽고 1시간 이용권을 받아 주세요.');
+    openMybox('saved');
   } catch {
     fail('네트워크 오류로 처리하지 못했습니다.');
     btn.disabled = false; btn.textContent = tab === 'signup' ? '회원가입' : '로그인';
@@ -616,6 +788,9 @@ async function submitAuth(e) {
 async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   store.user = null;
+  store.ticket = null;
+  store.gatePassed = false;
+  clearInterval(ticketTimer);
   renderAuthSlot();
   toast('로그아웃했습니다. 저장 내용은 이 브라우저에 남아 있습니다.');
 }
@@ -793,6 +968,15 @@ function bindGlobal() {
   $$('.mybox-tabs button').forEach((b) => b.addEventListener('click', () => renderMybox(b.dataset.box)));
   $('#cta-signup').addEventListener('click', () => openAuth('signup'));
 
+  // 뉴스픽 기사 입장 게이트
+  const gateBtn = $('#gate-enter');
+  if (gateBtn) gateBtn.addEventListener('click', enterGate);
+  // 헤더 이용권 표시(남은 시간 / 이용권 받기)
+  $('#auth-slot').addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-ticket]');
+    if (pill) { openMybox('saved'); }
+  });
+
   // 인증 모달
   $$('.auth-tab').forEach((b) => b.addEventListener('click', () => setAuthTab(b.dataset.tab)));
   $('#auth-form').addEventListener('submit', submitAuth);
@@ -815,6 +999,48 @@ function resetAll() {
   renderTabs(); renderList();
 }
 
+/* ───────────────────────────── 뉴스픽 파트너스 카드 (pn=661) */
+function partnerCardHTML(a) {
+  const thumb = a.image
+    ? `<span class="partner-thumb" style="background-image:url('${esc(a.image)}')" aria-hidden="true"></span>`
+    : '<span class="partner-thumb partner-thumb-empty" aria-hidden="true">뉴스</span>';
+  return `<a class="partner-card" href="${esc(a.url)}" target="_blank" rel="noopener sponsored">
+    ${thumb}
+    <span class="partner-body">
+      <span class="partner-kicker">제휴 · 뉴스픽</span>
+      <span class="partner-title">${esc(a.title)}</span>
+      <span class="partner-src">${esc(a.source || '뉴스픽')}</span>
+    </span>
+  </a>`;
+}
+
+async function loadPartner() {
+  try {
+    const res = await fetch('/api/partner/news?limit=3');
+    if (!res.ok) return;
+    const json = await res.json();
+    const list = (json.articles || []).slice(0, 3);
+    if (!list.length) return;
+    state.partner = list;
+    state.gateArticle = state.gateArticle || list[0];
+    $('#partner-cards').innerHTML = list.map(partnerCardHTML).join('');
+    $('#partner-strip').hidden = false;
+  } catch { /* 카드 없이 그대로 */ }
+}
+
+/* ───────────────────────────── 로그인 결과 안내 */
+const LOGIN_MESSAGES = {
+  ok: '로그인했습니다. 뉴스픽 기사를 읽고 1시간 이용권을 받아 주세요.',
+  joined: '회원가입이 끝났습니다. 뉴스픽 기사를 읽고 1시간 이용권을 받아 주세요.',
+  oauth_pending: '이 로그인은 준비 중입니다. 아이디·비밀번호로 로그인해 주세요.',
+  cancelled: '로그인을 취소했습니다.',
+  missing_code: '로그인 응답이 올바르지 않습니다. 다시 시도해 주세요.',
+  bad_state: '로그인 요청이 만료되었습니다. 다시 시도해 주세요.',
+  token_failed: '로그인 토큰을 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+  userinfo_failed: '계정 정보를 받지 못했습니다. 다시 시도해 주세요.',
+  signup_failed: '회원 정보를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+};
+
 /* ───────────────────────────── 시작 */
 async function boot() {
   loadLocal();
@@ -834,6 +1060,7 @@ async function boot() {
 
   renderTabs();
   renderList();
+  loadPartner();
   // 좁은 화면에서는 25개 태그를 접어 두고, 필요할 때 펼친다.
   setTagPanelCollapsed(window.matchMedia('(max-width: 720px)').matches);
   reflectMatchUI();
@@ -841,6 +1068,24 @@ async function boot() {
   await checkAuth();
   updateCounts();
   renderList();
+
+  // 로그인·이용권 안내 (?login=ok·joined·cancelled, SNS 콜백에서 돌아온 경우)
+  const login = params.get('login');
+  if (login) {
+    const msg = LOGIN_MESSAGES[login] || '';
+    if (msg) toast(msg);
+    if ((login === 'ok' || login === 'joined') && store.user) openMybox('saved');
+    params.delete('login'); params.delete('provider');
+    const qs = params.toString();
+    history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash || ''}`);
+  }
+  // 다른 페이지의 '로그인'·'회원가입' 링크(/?auth=login)로 들어온 경우
+  if (params.get('auth') === 'login' || params.get('auth') === 'signup') {
+    openAuth(params.get('auth'));
+    params.delete('auth');
+    const qs = params.toString();
+    history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}`);
+  }
 }
 
 boot();

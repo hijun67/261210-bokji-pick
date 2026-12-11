@@ -26,7 +26,9 @@
 - **내 조건 간편 매칭**: 나이대·거주지역·가구 형태·소득 구간을 고르면 부합 가능성이 높은 항목을 위로 올리고 카드에 표시 (로그인 없이 브라우저 저장)
 - **상세 화면**: 지원 내용 / 자격 요건 체크리스트(내 조건과 대조) / 제외 대상·주의사항 / 신청 기간·단계별 방법 / 필요 서류 체크박스 / 문의처 / 출처·원문 링크 / 마감일 `.ics` 저장. 안내책자의 표는 PDF 좌표를 읽어 실제 표(행·열·병합)로 복원해 보여 줍니다.
 - **내 혜택함**: 찜, 신청 완료 표시, 필요 서류 체크, 내 조건 저장 — 비로그인은 localStorage, 회원은 KV 동기화
-- **회원제**: 이메일 가입·로그인(PBKDF2 해시, 서명 세션 쿠키), 요청 횟수 제한
+- **회원제**: 이메일 가입·로그인(PBKDF2 해시, KV 세션) + **구글·카카오 로그인**, 요청 횟수 제한
+- **자정 리셋 · 1시간 이용권**: 로그인 세션과 이용권은 `min(1시간, 다음 자정 24:00 KST)`까지만 유효. 뉴스픽 파트너스(`pn=661`) 기사를 읽고 입장하면 1시간 이용권이 발급되고, 헤더·혜택함에 남은 시간과 `24:00 리셋`을 표시
+- **뉴스픽 파트너스 카드**: 목록 위 `지금 많이 보는 이슈`에 `pn=661` 기사 3건과 대가성 고지
 - **콘텐츠**: 복지 가이드(기준 중위소득 표·소득인정액 계산·가구원 수 산정·신청 채널 비교·중복 수급·장려금 정리·이의신청·용어 해설), FAQ 10문항, 개인정보처리방침·이용약관
 
 ## 구조
@@ -39,7 +41,7 @@ scripts/
   classify.mjs       제목·자격요건·장(章) 근거로 25개 태그·4개 대분류를 정하는 공용 분류기
   build.mjs          data/bokji.json → public/data/{list,detail}.json + src 자산 복사
   serve.mjs          로컬 확인용 정적+API 서버(메모리 KV)
-functions/api/       Cloudflare Pages Functions (signup·login·logout·me·state)
+functions/api/       Cloudflare Pages Functions (auth·gate·partner·me)
 data/                bokji.json(전체), guide.json(안내책자 파싱 결과), raw/
 public/              빌드 산출물 (Cloudflare Pages 배포 대상)
 test/                node --test (데이터 무결성·필터 로직·API·빌드 산출물)
@@ -72,7 +74,8 @@ node scripts/serve.mjs            # http://localhost:8788
 ## 배포
 
 - GitHub `main` 브랜치에 푸시하면 Cloudflare Pages(`bokji-pick`)가 `npm run build` 후 `public`을 배포합니다.
-- KV 네임스페이스 `bokji-pick-kv`가 `BOKJI_KV`로 바인딩되어 있습니다. 세션 서명 키는 KV에 최초 1회 자동 생성됩니다(`sys:sesskey`).
+- KV 네임스페이스 `bokji-pick-kv`가 `BOKJI_KV`로 바인딩되어 있습니다. 세션은 1시간(자정 상한) KV 레코드이고, 뉴스픽 파트너스 캐시도 같은 KV에 둡니다.
+- 구글·카카오 로그인은 Pages 프로덕션 환경변수 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`을 씁니다. 자세한 설정·검증 기록은 `docs/login-ticket-gate.md`.
 
 ## 주의
 

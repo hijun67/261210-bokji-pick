@@ -1,5 +1,17 @@
 // 복지픽 API 공통 모듈 (Pages Functions 내부용 — 라우팅되지 않음)
+//
+// 세션 정책 (2026-12-12)
+//  - 로그인하면 세션은 `min(로그인 + 1시간, 다음 자정 24:00 KST)`까지만 유효합니다.
+//  - 뉴스픽 기사 입장 게이트를 통과하면 '1시간 이용권'이 발급되고, 이용권도
+//    `min(발급 + 1시간, 다음 자정 24:00 KST)`(그리고 세션 만료)까지입니다.
+//  - KST 날짜가 바뀌면(자정) 이전 세션·이용권은 서버에서 자동으로 끊깁니다.
 const enc = new TextEncoder();
+const DAY_MS = 86400000;
+const KST_OFFSET_MS = 9 * 3600 * 1000;
+
+export const SESSION_COOKIE = 'bp_session';
+export const TICKET_TTL_MS = 60 * 60 * 1000; // 1시간 이용권
+export const KV_MIN_TTL = 60; // Cloudflare KV expirationTtl 최소값(초)
 
 export function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -51,54 +63,139 @@ export async function hashPassword(password, saltB64, iterations = PBKDF2_ITERAT
 }
 
 export function timingSafeEqual(a, b) {
-  const x = enc.encode(a);
-  const y = enc.encode(b);
+  const x = enc.encode(String(a || ''));
+  const y = enc.encode(String(b || ''));
   if (x.length !== y.length) return false;
   let out = 0;
   for (let i = 0; i < x.length; i++) out |= x[i] ^ y[i];
   return out === 0;
 }
 
+/* ─────────────────────────── 한국 시간 · 자정 리셋 ─────────────────────────── */
+
+/** 주어진 시각의 KST 날짜 키(YYYY-MM-DD) */
+export function kstDate(now = Date.now()) {
+  return new Date(now + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** 다음 자정(24:00 KST)의 epoch ms — 이 시각이 지나면 세션·이용권이 리셋됩니다. */
+export function nextMidnightKst(now = Date.now()) {
+  const shifted = now + KST_OFFSET_MS;
+  const dayStart = Math.floor(shifted / DAY_MS) * DAY_MS;
+  return dayStart + DAY_MS - KST_OFFSET_MS;
+}
+
+/** 로그인 세션 만료: min(지금 + 1시간, 다음 자정 KST) */
+export function sessionExpiry(now = Date.now()) {
+  return Math.min(now + TICKET_TTL_MS, nextMidnightKst(now));
+}
+
+/** 이용권 만료: min(지금 + 1시간, 다음 자정, 세션 만료) */
+export function ticketExpiry(now, sessionExpiresAt) {
+  const cap = Number(sessionExpiresAt) || 0;
+  const base = Math.min(now + TICKET_TTL_MS, nextMidnightKst(now));
+  return cap ? Math.min(base, cap) : base;
+}
+
 /**
- * 세션 서명 키. 환경변수 SESSION_SECRET 이 있으면 그것을, 없으면 KV에 한 번 만들어 둔
- * 무작위 키를 쓴다(운영자가 비밀 값을 직접 다루지 않아도 되게 하기 위함).
+ * 화면이 그대로 표시할 수 있는 이용권 상태.
+ * active=false 면 '이용권 없음/만료'로 보고 게이트(또는 로그인)로 보냅니다.
  */
-async function secretOf(env) {
-  if (env.SESSION_SECRET) return env.SESSION_SECRET;
-  if (!env.BOKJI_KV) return 'bokji-pick-local-development-secret-change-me';
-  let key = await env.BOKJI_KV.get('sys:sesskey');
-  if (!key) {
-    key = b64u.enc(randomBytes(32));
-    await env.BOKJI_KV.put('sys:sesskey', key);
+export function ticketState(session, now = Date.now()) {
+  const resetAt = nextMidnightKst(now);
+  const expiresAt = Number(session && session.ticketExpiresAt) || 0;
+  const sessionExpiresAt = Number(session && session.expiresAt) || 0;
+  const active = Boolean(expiresAt && now < expiresAt && (!sessionExpiresAt || now < sessionExpiresAt));
+  return {
+    active,
+    issuedAt: session && session.ticketIssuedAt ? new Date(session.ticketIssuedAt).toISOString() : null,
+    expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+    remainingMs: active ? Math.max(0, expiresAt - now) : 0,
+    resetAt: new Date(resetAt).toISOString(),
+    resetDate: kstDate(resetAt),
+    sessionExpiresAt: sessionExpiresAt ? new Date(sessionExpiresAt).toISOString() : null,
+    kstDate: kstDate(now),
+  };
+}
+
+/* ─────────────────────────── 세션 (KV 저장) ─────────────────────────── */
+
+function sessionKey(token) {
+  return sha256Hex(`sess:${token}`).then((h) => `sess:${h}`);
+}
+
+export async function createSession(env, uid, extra = {}, now = Date.now()) {
+  const token = b64u.enc(randomBytes(32));
+  const expiresAt = sessionExpiry(now);
+  const rec = {
+    uid,
+    provider: extra.provider || 'local',
+    createdAt: now,
+    expiresAt,
+    gateAt: null,
+    ticketIssuedAt: null,
+    ticketExpiresAt: null,
+  };
+  const ttl = Math.max(KV_MIN_TTL, Math.ceil((expiresAt - now) / 1000));
+  await env.BOKJI_KV.put(await sessionKey(token), JSON.stringify(rec), { expirationTtl: ttl });
+  return { token, session: rec };
+}
+
+/** 쿠키의 세션 토큰을 KV 레코드로 읽습니다. 만료됐으면 그 자리에서 지우고 null. */
+export async function readSession(request, env, now = Date.now()) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const key = await sessionKey(token);
+  const raw = await env.BOKJI_KV.get(key);
+  if (!raw) return null;
+  let rec;
+  try { rec = JSON.parse(raw); } catch { return null; }
+  const expiresAt = Number(rec.expiresAt) || 0;
+  if (!rec.uid || !expiresAt || now >= expiresAt) {
+    try { await env.BOKJI_KV.delete(key); } catch { /* 만료 세션 정리 실패는 무시 */ }
+    return null;
   }
-  return key;
+  return { token, key, session: rec };
 }
 
-export async function hmac(msg, env) {
-  const key = await crypto.subtle.importKey('raw', enc.encode(await secretOf(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(msg));
-  return b64u.enc(new Uint8Array(sig));
+export async function saveSession(env, found, patch, now = Date.now()) {
+  const next = { ...found.session, ...patch };
+  const ttl = Math.max(KV_MIN_TTL, Math.ceil((Number(next.expiresAt) - now) / 1000));
+  await env.BOKJI_KV.put(found.key, JSON.stringify(next), { expirationTtl: ttl });
+  return next;
 }
 
-export async function makeSession(uid, env, days = 30) {
-  const exp = Date.now() + days * 86400000;
-  const payload = `${uid}.${exp}`;
-  const sig = await hmac(payload, env);
-  return { token: `${b64u.enc(enc.encode(payload))}.${sig}`, exp };
+/** 뉴스픽 기사 읽고 입장 — 이용권 발급(재발급). 세션이 살아 있을 때만 됩니다. */
+export async function issueTicket(env, found, now = Date.now()) {
+  const expiresAt = ticketExpiry(now, found.session.expiresAt);
+  const next = await saveSession(env, found, {
+    gateAt: new Date(now).toISOString(),
+    ticketIssuedAt: now,
+    ticketExpiresAt: expiresAt,
+  }, now);
+  return ticketState(next, now);
 }
 
-export async function readSession(request, env) {
-  const raw = readCookie(request, 'bp_session');
-  if (!raw || !raw.includes('.')) return null;
-  const [body, sig] = raw.split('.');
-  let payload;
-  try { payload = new TextDecoder().decode(b64u.dec(body)); } catch { return null; }
-  const expect = await hmac(payload, env);
-  if (!timingSafeEqual(sig, expect)) return null;
-  const [uid, exp] = payload.split('.');
-  if (!uid || Number(exp) < Date.now()) return null;
-  return { uid, exp: Number(exp) };
+export async function destroySession(env, request, now = Date.now()) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return;
+  try { await env.BOKJI_KV.delete(await sessionKey(token)); } catch { /* 무시 */ }
 }
+
+export function sessionCookie(token, maxAge) {
+  return `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${Math.max(1, Math.floor(maxAge))}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/** 로그인 때 쿠키 수명 = 세션 만료까지 남은 초 */
+export function sessionCookieFor(token, session, now = Date.now()) {
+  return sessionCookie(token, Math.ceil((Number(session.expiresAt) - now) / 1000));
+}
+
+export function clearSessionCookie() {
+  return `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/* ─────────────────────────── 쿠키 · 요청 ─────────────────────────── */
 
 export function cookie(name, value, { maxAge = 2592000, path = '/' } = {}) {
   return `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
@@ -125,8 +222,32 @@ export function userKey(email) {
   return `user:${email.trim().toLowerCase()}`;
 }
 
+/** 가입 이메일이 없는 소셜 계정의 저장 키 (화면에는 노출하지 않음) */
+export function syntheticLoginEmail(provider, sub) {
+  return `sns-${provider}-${sub}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60) + '@bokji-pick.local';
+}
+
 export function publicUser(rec) {
-  return { id: rec.id, email: rec.email, name: rec.name, createdAt: rec.createdAt };
+  if (!rec) return null;
+  const email = String(rec.email || '');
+  return {
+    id: rec.id,
+    email: email.endsWith('@bokji-pick.local') ? '' : email,
+    name: rec.name || (email ? email.split('@')[0] : '회원'),
+    provider: rec.provider || 'local',
+    picture: /^https:\/\//.test(String(rec.picture || '')) ? rec.picture : '',
+    createdAt: rec.createdAt,
+  };
+}
+
+/** 세션의 회원 레코드를 읽습니다. */
+export async function userOfSession(env, session) {
+  if (!session || !session.uid) return null;
+  const loginEmail = await env.BOKJI_KV.get(`uid:${session.uid}`);
+  if (!loginEmail) return null;
+  const raw = await env.BOKJI_KV.get(`user:${loginEmail}`);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
 }
 
 /** 간단한 요청 제한: 같은 IP·동작을 시간당 N회로 제한 */
