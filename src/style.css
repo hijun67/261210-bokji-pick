@@ -626,6 +626,8 @@ button { font: inherit; color: inherit; }
   .partner-cards { grid-template-columns: 1fr; }
   .gate-thumb { width: 74px; height: 74px; }
   .gate-head h3 { font-size: 17px; }
+  /* 좁은 화면에서는 토스트가 하단 시트의 입장 버튼을 가리지 않도록 위쪽에 띄웁니다. */
+  .toast { top: calc(var(--hdr-h) + 10px); bottom: auto; }
   .logo-en { display: none; }
   .logo { font-size: 17px; gap: 6px; }
   .logo-mark { width: 27px; height: 27px; font-size: 14px; }
